@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import cloudflare from '../cloudflare.config.ts';
+import { LANGS } from '../src/languages.ts';
 import dns from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
@@ -113,11 +114,22 @@ console.log(`  note the page is sent ${h(enc, 'content-encoding') || 'uncompress
 const robots = await (await get(`${site}/robots.txt`)).text();
 record('robots.txt disallows everything', /User-agent: \*\s+Disallow: \/\s*$/.test(robots), JSON.stringify(robots));
 
+// ---- the pages in the other languages, at the addresses the language links use (./ar, ./tr)
+for (const { lang, file, href } of LANGS.filter((l) => l.file !== 'index.html')) {
+  const p = href.replace(/^\./, '');
+  const r = await get(`${site}${p}`);
+  const body = Buffer.from(await r.arrayBuffer());
+  const same = r.status === 200 && sha(body) === sha(readFileSync(path.join(dist, file)));
+  const clean = !/cloudflareinsights|cdn-cgi|email-protection|__cf_email__/i.test(body.toString('utf8'));
+  record(`${p}: the ${lang} page is served exactly as built, with no-transform and no cookie`, same && clean && /no-transform/.test(h(r, 'cache-control')) && !r.headers.has('set-cookie'),
+    `status ${r.status}, ${body.length} bytes, ${h(r, 'cache-control')}`);
+}
+
 // ---- every file of the build is there, unchanged
 const files = readdirSync(dist, { recursive: true, encoding: 'utf8' })
   .filter((f) => statSync(path.join(dist, f)).isFile())
   .map((f) => f.split(path.sep).join('/'))
-  .filter((f) => !['index.html', '_headers', '.nojekyll'].includes(f));
+  .filter((f) => !['_headers', '.nojekyll', ...LANGS.map((l) => l.file)].includes(f));
 const wrong = [];
 let bytes = built.length, next = 0;
 const cacheSeen = new Map();
@@ -146,7 +158,7 @@ console.log(`  note other files are sent with: ${[...(cacheSeen.get('other') ?? 
 
 // ---- what must not be there
 const absent = [];
-for (const f of ['.DS_Store', 'film/.DS_Store', '_headers', 'source/video/01-walk.mp4', 'cloudflare.config.ts', 'package.json', '.git/config', '.env', 'README.md', 'src/content.ts']) {
+for (const f of ['.DS_Store', 'film/.DS_Store', '_headers', 'source/video/01-walk.mp4', 'cloudflare.config.ts', 'package.json', '.git/config', '.env', 'README.md', 'src/content.ts', 'img/portrait-720.webp']) {
   const r = await get(`${site}/${f}`, { redirect: 'manual' });
   const body = await r.text();
   // (A host could answer every unknown address with the page; that would be a 200 with the page in it.)
@@ -168,9 +180,17 @@ record('nothing but the build is served', absent.length === 0, absent.join('; ')
   record('plain http redirects to https', wrongWay.length === 0, wrongWay.join('; ') || `${paths.length} addresses, path and query kept`);
 }
 
-// ---- other names for the site
-try { const r = await get(`https://www.${host}/`); console.log(`  note www: https://www.${host}/ answers ${r.status}${h(r, 'location') ? ` -> ${h(r, 'location')}` : ''}`); }
-catch (e) { console.log(`  note www: https://www.${host}/ does not answer (${e.code ?? e.message})`); }
+// ---- other names for the site: www serves the same page (cloudflare.config.ts lists both)
+if (cloudflare.worker.domains.includes(`www.${host}`)) {
+  try {
+    const r = await get(`https://www.${host}/`);
+    const body = Buffer.from(await r.arrayBuffer());
+    record(`www.${host} serves the same page over https`, r.status === 200 && sha(body) === sha(built) && /no-transform/.test(h(r, 'cache-control')), `status ${r.status}${h(r, 'location') ? ` -> ${h(r, 'location')}` : ''}`);
+  } catch (e) { record(`www.${host} serves the same page over https`, false, e.code ?? e.message); }
+} else {
+  try { const r = await get(`https://www.${host}/`); console.log(`  note www: https://www.${host}/ answers ${r.status}${h(r, 'location') ? ` -> ${h(r, 'location')}` : ''}`); }
+  catch (e) { console.log(`  note www: https://www.${host}/ does not answer (${e.code ?? e.message})`); }
+}
 
 // ---- in real browsers: only this host is asked, no cookies, no errors, the film runs
 for (const [name, type, viewport] of [['Chromium 1440x900', chromium, { width: 1440, height: 900 }], ['WebKit 390x844', webkit, { width: 390, height: 844 }]]) {

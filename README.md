@@ -1,6 +1,6 @@
 # Hadel Berawi: portfolio
 
-A one-page static site. A short film of Hadel plays forwards and backwards with the scroll and rests only where a scene is complete, then a normal portfolio page follows. The build output is plain files in `dist/`. There is no server, no database, no tracking and no request to another domain.
+A one-page static site, in English, Arabic and Turkish. A short film of Hadel plays forwards and backwards with the scroll and rests only where a scene is complete, then a normal portfolio page follows. The build output is plain files in `dist/`. There is no server, no database, no tracking and no request to another domain.
 
 ## Commands
 
@@ -17,15 +17,30 @@ A one-page static site. A short film of Hadel plays forwards and backwards with 
 
 ## Change the text
 
-All text lives in one file: [`src/content.ts`](src/content.ts). Layout code never has to be touched.
+All text lives in three files, one per language. Layout code never has to be touched.
 
-Three things are still open. Search the file for `TODO`:
+| File | Page | Address |
+|------|------|---------|
+| [`src/content.ts`](src/content.ts) | English, and the facts all three share: her name, links, email, the technologies, the project links | `/` |
+| [`src/content.ar.ts`](src/content.ar.ts) | Arabic, right to left | `/ar` |
+| [`src/content.tr.ts`](src/content.tr.ts) | Turkish | `/tr` |
+
+The Arabic and Turkish texts are written for their readers, not translated word for word. A change in one language is not copied into the others by itself: change the same entry in all three files. TypeScript stops the build when a language misses an entry the English file has. Shared facts (`identity`, `stackItems`, `projectFacts`) are written once, in `content.ts`.
+
+Three things are still open. Search `content.ts` for `TODO`:
 
 1. `consoleMessage`: your personal message to Hadel. It is printed in the browser console when the page loads. Right now it holds the placeholder `[PERSONAL MESSAGE FROM ME TO HADEL]`.
 2. `identity.linkedin`: her LinkedIn URL. The link stays hidden while this is empty.
 3. `work`: her current role. The row is commented out and stays hidden until you fill it in.
 
 `identity.showEmail` shows or hides the email address everywhere. It is `true` now.
+
+### The three pages
+
+- `index.html`, `ar.html` and `tr.html` at the project root are the same template, filled with their language at build time ([`src/render.ts`](src/render.ts), [`src/languages.ts`](src/languages.ts)). They must stay identical copies: the build stops with an error when they differ. A change to the template goes into all three.
+- Each page links the other two: at the top of the film and in the footer. Each also tells search engines about the other two (`hreflang`).
+- Cloudflare and GitHub Pages serve `ar.html` at `/ar`, so the links point there.
+- Arabic runs right to left. The film keeps its layout (the scenes are placed around Hadel, not around the reading direction); its texts and the whole page after it read right to left. The Arabic fonts are Alexandria (headings) and IBM Plex Sans Arabic (text), self-hosted and loaded only for Arabic letters. Her name stays in Latin letters as a name mark; in running text she is هديل.
 
 ## Replace a clip
 
@@ -75,6 +90,14 @@ When the camera rests on the laptop, its screen shows the top of the page itself
 - The screen is cut out of the film frame and the copy lies under it, so the bezel and the notch stay real. The code is in [`src/film/film.ts`](src/film/film.ts) (`placeScreen`).
 - With reduced motion or without JavaScript there is no film, and the still of that scene keeps its plain white screen.
 
+## Motion on the page
+
+After the film, headings rise line by line, the pink line of each timeline draws as it is scrolled past, the statement under "Where I'm growing" lights up word by word, and the lists come in one after another. In the footer, the first picture of the film comes back: the lights come on as it scrolls into view, as they did in the studio, and her name rises beside her.
+
+- All of it is in [`src/motion.ts`](src/motion.ts) (GSAP, ScrollTrigger and SplitText). It runs only with the film; with reduced motion or without JavaScript, every text stands still and the footer is lit.
+- Nothing moves on the first screen of the page: that screen is also the picture on the laptop at the end of the film, so it must be the same when the page takes over.
+- Every effect ends on the page as written. `npm run check -- --only page` confirms it, and that the name in the footer stays off her figure and readable on the wall.
+
 ## Not public yet
 
 One flag in [`site.config.ts`](site.config.ts):
@@ -102,17 +125,16 @@ The settings are in [`cloudflare.config.ts`](cloudflare.config.ts):
 | Setting | Value |
 |---------|-------|
 | `name` | `hadel-portfolio`, the name of the project in the Cloudflare dashboard (Workers & Pages) |
-| `domains` | `hadelberawi.com`. The domain is a zone in the same Cloudflare account; the first deploy creates its DNS record and certificate. |
+| `domains` | `hadelberawi.com` and `www.hadelberawi.com`. The domain is a zone in the same Cloudflare account; a deploy creates the DNS record and certificate of each name. Both serve the same site; `www` does not redirect. |
 | `workersDev`, `previewUrls` | `false`: the site has this one address only |
 
 The site is uploaded as plain files (static assets). There is no server code.
 
-- To add `www.hadelberawi.com`, add it to `domains`.
 - Plain `http://` redirects to `https://`. That is the zone setting "Always Use HTTPS" (Cloudflare dashboard > hadelberawi.com > SSL/TLS > Edge Certificates), switched on for this domain; it is not part of this repository. `npm run check:live` tests it.
 - To take the site offline: Cloudflare dashboard > Workers & Pages > `hadel-portfolio` > Settings > Domains & Routes, remove the domain; or delete the project there.
 - [`public/_headers`](public/_headers) tells Cloudflare which files a browser may keep (the hashed files under `assets/` and the frames of the film). GitHub Pages ignores that file.
-- The same file sends the page with `Cache-Control: no-transform`. Without it Cloudflare may add its Web Analytics script to the page and rewrite the email address, which would break the "no tracking, no third-party requests" rule. Keep that line. (The switch for it is in the Cloudflare dashboard under Web Analytics, Manage site.)
-- After a deploy, `npm run check:live` fetches every file from the live site and compares it with `dist/`, confirms that nothing else is served and nothing was added (scripts, cookies), and opens the page in Chromium and WebKit to see that only hadelberawi.com is asked. It reads the address from `cloudflare.config.ts`.
+- The same file sends each page (`/`, `/ar`, `/tr`) with `Cache-Control: no-transform`. Without it Cloudflare may add its Web Analytics script to the page and rewrite the email address, which would break the "no tracking, no third-party requests" rule. Keep those lines, and add one for a new language. (The switch for it is in the Cloudflare dashboard under Web Analytics, Manage site.)
+- After a deploy, `npm run check:live` fetches every file from the live site and compares it with `dist/` (the three pages at `/`, `/ar` and `/tr`, and `www`), confirms that nothing else is served and nothing was added (scripts, cookies), and opens the page in Chromium and WebKit to see that only hadelberawi.com is asked. It reads the address from `cloudflare.config.ts`.
 - A push to GitHub does not deploy.
 
 ### GitHub Pages
@@ -126,16 +148,18 @@ The workflow is [`.github/workflows/pages.yml`](.github/workflows/pages.yml). It
 
 ## Checks
 
-`npm run check` serves `dist/` from a sub-path and drives it with Playwright in Chromium and WebKit at 1440 x 900 and 390 x 844, plus 393 x 659, which is what Safari on an iPhone shows while its bars are visible. It moves through the film stop by stop with wheel, touch and keys, down and back, and confirms that the page rests on stops only and can never be moved sideways. It clicks and taps through the film with the two buttons, checks that each shows the name of the part it leads to, and that they stay off Hadel's head and off the text. It also compares the canvas with the expected frame at every scene, checks that no text touches Hadel's face, tests the fallbacks (missing clips, failed frames, reduced motion, no JavaScript), accessibility (axe, keyboard, headings, alt text), and confirms that nothing is requested from another domain and no cookie is set. Screenshots and a report land in `checks/`.
+`npm run check` serves `dist/` from a sub-path and drives it with Playwright in Chromium and WebKit at 1440 x 900 and 390 x 844, plus 393 x 659, which is what Safari on an iPhone shows while its bars are visible. It moves through the film stop by stop with wheel, touch and keys, down and back, and confirms that the page rests on stops only and can never be moved sideways. It clicks and taps through the film with the two buttons, checks that each shows the name of the part it leads to, and that they stay off Hadel's head and off the text. It also compares the canvas with the expected frame at every scene, checks that no text touches Hadel's face, tests the fallbacks (missing clips, failed frames, reduced motion, no JavaScript), accessibility (axe, keyboard, headings, alt text), and confirms that nothing is requested from another domain and no cookie is set. The buttons have no background, so the contrast of each label is measured against the picture behind it at every stop. The motion on the page and the footer are checked in all three languages, and the Arabic and Turkish pages go through the film, the buttons, the fallbacks and accessibility as well. Screenshots and a report land in `checks/`.
 
-First run on a new machine: `npx playwright install chromium webkit`. To run one part: `npm run check -- --only desktop` (or `mobile`, `cross`, `buttons`, `fallbacks`, `a11y`).
+First run on a new machine: `npx playwright install chromium webkit`. To run one part: `npm run check -- --only desktop` (or `mobile`, `cross`, `buttons`, `fallbacks`, `a11y`, `page`, `i18n`).
 
 ## Where things are
 
 | Path | Content |
 |------|---------|
-| `src/content.ts` | All text and links. |
+| `src/content.ts`, `content.ar.ts`, `content.tr.ts` | All text and links, one file per language. |
+| `src/languages.ts` | The three pages: language, file and address. |
 | `src/render.ts` | Writes the HTML at build time, so every word is in the page without JavaScript. |
+| `src/motion.ts` | The motion on the page after the film, and the footer. |
 | `src/film/` | Frame loading, the scroll timeline, the stops, the buttons, canvas drawing. |
 | `src/styles/main.css` | All styles and the palette sampled from the footage. |
 | `scripts/` | Frame extraction, film settings, mobile crop path, browser checks. |
@@ -147,5 +171,5 @@ First run on a new machine: `npx playwright install chromium webkit`. To run one
 ## Credits
 
 - The intro film was created with AI from photos of Hadel. The footer says so.
-- Fonts, self-hosted: Bricolage Grotesque, Public Sans and JetBrains Mono, all under the SIL Open Font License.
-- GSAP with ScrollTrigger (GSAP standard licence, free of charge) and Lenis (MIT).
+- Fonts, self-hosted: Bricolage Grotesque, Public Sans and JetBrains Mono; for Arabic, Alexandria and IBM Plex Sans Arabic. All under the SIL Open Font License.
+- GSAP with ScrollTrigger and SplitText (GSAP standard licence, free of charge) and Lenis (MIT).

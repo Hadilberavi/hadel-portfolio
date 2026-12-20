@@ -13,10 +13,10 @@ export default {
     name: 'hadel-portfolio',
     compatibilityDate: '2026-12-01',
     /**
-     * The address of the site. The domain is a zone in the same Cloudflare
-     * account; the first deploy creates its DNS record and certificate.
+     * The addresses of the site. The domain is a zone in the same Cloudflare
+     * account; a deploy creates the DNS record and certificate of each name.
      */
-    domains: ['hadelberawi.com'],
+    domains: ['hadelberawi.com', 'www.hadelberawi.com'],
     /** No second address on workers.dev, and no preview addresses. */
     workersDev: false,
     previewUrls: false,

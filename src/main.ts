@@ -1,5 +1,5 @@
 import './styles/main.css';
-import { content } from './content';
+import { consoleMessage } from './content';
 import { introStatus, typeIntro } from './intro';
 import { revealOnEnter } from './reveal';
 import type { Guide } from './film/stops';
@@ -10,7 +10,7 @@ const root = document.documentElement;
 function greet() {
   const code = 'font: 12px/1.7 "JetBrains Mono", ui-monospace, Menlo, monospace; color: #8a8a86;';
   const message = 'font: 600 18px/1.5 "Bricolage Grotesque", system-ui, sans-serif; color: #dd4c7b; padding: 4px 0 10px;';
-  console.log(`%cconst developer = "Hadel Berawi";\n%c${content.consoleMessage}`, code, message);
+  console.log(`%cconst developer = "Hadel Berawi";\n%c${consoleMessage}`, code, message);
 }
 
 /** Scroll position to return to after a reload. Browsers restore it too early for a page whose height is set by script. */
@@ -36,13 +36,14 @@ function staticMode() {
 
 async function filmMode() {
   const restoreY = savedScroll();
-  const [{ default: Lenis }, { default: gsap }, { ScrollTrigger }, { startFilm }, { guideScroll }, { filmNav }] = await Promise.all([
+  const [{ default: Lenis }, { default: gsap }, { ScrollTrigger }, { startFilm }, { guideScroll }, { filmNav }, { pageMotion }] = await Promise.all([
     import('lenis'),
     import('gsap'),
     import('gsap/ScrollTrigger'),
     import('./film/film'),
     import('./film/stops'),
     import('./film/nav'),
+    import('./motion'),
   ]);
 
   const film = await startFilm();
@@ -50,6 +51,8 @@ async function filmMode() {
     staticMode();
     return;
   }
+  // After the film has made its copy of the page for the laptop screen.
+  pageMotion();
 
   // Smooth wheel scrolling on the page. Touch scrolling stays native there, so phones keep their own momentum.
   // Inside the film the guide takes the gestures and moves from stop to stop, see src/film/stops.ts.

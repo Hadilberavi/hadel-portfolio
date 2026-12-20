@@ -16,6 +16,13 @@
 # another host; switched on by default for a domain it serves) and replaces email
 # addresses with a link that needs a script of its own. `no-transform` forbids both.
 # The other directives are what Cloudflare sends for a page anyway.
+# One rule per page: English at /, Arabic at /ar, Turkish at /tr (src/languages.ts).
 /
+  ! Cache-Control
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/ar
+  ! Cache-Control
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/tr
   ! Cache-Control
   Cache-Control: public, max-age=0, must-revalidate, no-transform

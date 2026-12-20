@@ -2,10 +2,10 @@
  * The two buttons in the film: one stop back, one stop on.
  *
  * Each button shows the name of the part it leads to ("About", "What I work with"),
- * so it says where it goes. The names come from src/content.ts. The buttons do what
- * a wheel turn or a swipe does: they ask the guide in stops.ts for the next stop.
+ * so it says where it goes. The names are written into the page in its own language
+ * (see filmNav() in src/render.ts). The buttons do what a wheel turn or a swipe does:
+ * they ask the guide in stops.ts for the next stop.
  */
-import { content } from '../content';
 import type { Guide, GuideState } from './stops';
 
 export function filmNav(guide: Guide): void {
@@ -14,17 +14,10 @@ export function filmNav(guide: Guide): void {
   const next = nav?.querySelector<HTMLButtonElement>('[data-go="1"]');
   if (!nav || !back || !next) return;
 
-  const ui = content.filmNav;
   /** The name of each part, by the name of its stop in film.ts. */
-  const names: Record<string, string> = {
-    intro: ui.intro,
-    name: `${content.identity.firstName} ${content.identity.lastName}`,
-    about: content.about.heading,
-    desk: ui.desk,
-    stack: content.stack.heading,
-    screen: ui.screen,
-    page: content.learning.heading,
-  };
+  const names: Record<string, string> = JSON.parse(nav.dataset.parts ?? '{}');
+  const continued = nav.dataset.continued ?? '';
+  const comma = document.documentElement.lang === 'ar' ? '، ' : ', ';
   /** "about-2" is the second stop of the About text on a phone: the same part. */
   const part = (stop: string) => stop.replace(/-\d+$/, '');
 
@@ -44,7 +37,7 @@ export function filmNav(guide: Guide): void {
     }
     // Going on within one part (a long text on a phone): say that it continues.
     const same = dir > 0 && part(now.stops[now.at].name) === part(target.name);
-    const text = same ? `${label}, ${ui.continued}` : label;
+    const text = same ? `${label}${comma}${continued}` : label;
     const slot = button.querySelector<HTMLElement>('[data-go-label]')!;
     if (slot.textContent !== text) {
       const first = !slot.textContent;

@@ -15,7 +15,10 @@
  * with the frame files (checkFilm). The two buttons in the film are clicked
  * through in both directions (checkButtons).
  *
- *   npm run check -- --only desktop     run one part: desktop, mobile, cross, buttons, fallbacks, a11y
+ *   npm run check -- --only desktop     run one part: desktop, mobile, cross, buttons, fallbacks, a11y, page, i18n
+ *
+ * The page exists in English (index.html), Arabic (ar.html, right to left) and Turkish
+ * (tr.html). "i18n" runs the film, the buttons and the accessibility checks on the other two.
  */
 import { createServer } from 'node:http';
 import { mkdir, readFile, rm, writeFile, readdir, stat } from 'node:fs/promises';
@@ -26,6 +29,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import sharp from 'sharp';
 import { buildPlan, shotAt } from '../src/film/plan.ts';
 import { content } from '../src/content.ts';
+import { LANGS, contents } from '../src/languages.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
@@ -71,6 +75,8 @@ async function startServer() {
     const url = new URL(req.url, 'http://x');
     let rel = null;
     if (url.pathname.startsWith(SUB)) rel = decodeURIComponent(url.pathname.slice(SUB.length)) || 'index.html';
+    // "./ar" is ar.html, as Cloudflare and GitHub Pages serve it.
+    if (rel && !path.extname(rel)) rel += '.html';
     const file = rel === null ? null : path.join(DIST, rel);
     try {
       if (!file || !file.startsWith(DIST)) throw new Error('outside');
@@ -88,6 +94,12 @@ async function startServer() {
   const origin = `http://127.0.0.1:${server.address().port}`;
   // `free`: the same page without stops, for looking at any moment of the film.
   return { server, origin, url: origin + SUB, free: `${origin}${SUB}?scroll=free`, served, missing };
+}
+
+/** The same site, opened at the page in another language. */
+function forLang(site, lang) {
+  if (lang === 'en') return site;
+  return { ...site, url: `${site.url}${lang}`, free: `${site.url}${lang}?scroll=free` };
 }
 
 // ------------------------------------------------------------------ helpers
@@ -775,15 +787,51 @@ async function checkStops(browser, site, { label, dir, options, input }) {
 // ------------------------------------------------------------------ the buttons in the film
 
 /** The name each button must show for the stop it leads to. Extra stops ("about-2") belong to their part. */
-const PART_NAMES = {
-  intro: content.filmNav.intro,
-  name: `${content.identity.firstName} ${content.identity.lastName}`,
-  about: content.about.heading,
-  desk: content.filmNav.desk,
-  stack: content.stack.heading,
-  screen: content.filmNav.screen,
-  page: content.learning.heading,
-};
+const partNames = (c) => ({
+  intro: c.filmNav.intro,
+  name: `${c.identity.firstName} ${c.identity.lastName}`,
+  about: c.about.heading,
+  desk: c.filmNav.desk,
+  stack: c.stack.heading,
+  screen: c.filmNav.screen,
+  page: c.learning.heading,
+});
+
+/**
+ * The buttons have no background: their labels sit on the picture. This measures each
+ * label against what is right behind its letters (a screenshot with only the letters
+ * hidden: the picture, the hairline and the halo stay), pixel by pixel, and gives the
+ * contrast that 98% of those pixels reach or beat.
+ */
+async function labelContrast(page) {
+  const labels = await page.evaluate(() => [...document.querySelectorAll('[data-film-nav] [data-go]')].flatMap((b) => {
+    const label = b.querySelector('[data-go-label]');
+    const r = label.getBoundingClientRect();
+    let opacity = 1;
+    for (let n = b; n && n !== document.documentElement; n = n.parentElement) opacity *= parseFloat(getComputedStyle(n).opacity);
+    if (b.closest('[hidden]') || getComputedStyle(b).visibility === 'hidden' || opacity < 0.05 || r.width < 2) return [];
+    return [{ text: label.textContent, color: getComputedStyle(label).color, box: [r.left, r.top, r.right, r.bottom] }];
+  }));
+  if (!labels.length) return [];
+  const hide = await page.addStyleTag({ content: '[data-go-label] { color: transparent !important; }' });
+  const png = await page.screenshot({ animations: 'disabled' });
+  await hide.evaluate((el) => el.remove());
+  const dpr = await page.evaluate(() => devicePixelRatio);
+  const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  return labels.map((l) => {
+    const ink = luminance(...parseRgb(l.color));
+    const [x0, y0, x1, y1] = l.box.map((v) => Math.round(v * dpr));
+    const ratios = [];
+    for (let y = Math.max(0, y0); y < Math.min(info.height, y1); y++) {
+      for (let x = Math.max(0, x0); x < Math.min(info.width, x1); x++) {
+        const i = (y * info.width + x) * 3;
+        ratios.push(contrast(ink, luminance(data[i], data[i + 1], data[i + 2])));
+      }
+    }
+    ratios.sort((a, b) => a - b);
+    return { text: l.text, ratio: ratios[Math.floor(ratios.length * 0.02)] ?? 0 };
+  });
+}
 const partOf = (stop) => stop.replace(/-\d+$/, '');
 
 /** Runs in the page: the two buttons as a visitor gets them. */
@@ -814,9 +862,14 @@ function readButtons() {
   };
 }
 
-async function checkButtons(browser, site, crop, { label, dir, options, tap = false, keyboard = false }) {
+async function checkButtons(browser, site, crop, { label, dir, options, tap = false, keyboard = false, lang = 'en' }) {
   const out = path.join(OUT, dir, 'buttons');
   await mkdir(out, { recursive: true });
+  const c = contents[lang];
+  const PART_NAMES = partNames(c);
+  const comma = lang === 'ar' ? '، ' : ', ';
+  const faint = [];
+  const contrasts = [];
   const { context, page, log } = await openPage(browser, site, options);
   await page.goto(site.url);
   await waitReady(page);
@@ -844,6 +897,11 @@ async function checkButtons(browser, site, crop, { label, dir, options, tap = fa
         if (text.opacity > 0.3 && text.rects.some((r) => overlap(b, r, 4))) inTheWay.push(`${now.stop}: "${b.label}" touches the text (${text.what})`);
       }
     }
+    // Small text: 4.5:1 against what is behind it.
+    for (const l of await labelContrast(page)) {
+      contrasts.push(l.ratio);
+      if (l.ratio < 4.5) faint.push(`${now.stop}: "${l.text}" ${l.ratio.toFixed(2)}:1`);
+    }
   }
 
   // ---- the start: one button, named after the first part; and no scrollbar
@@ -854,7 +912,8 @@ async function checkButtons(browser, site, crop, { label, dir, options, tap = fa
   if (keyboard) {
     // From a fresh page: the skip link, "Skip the film", then the button.
     let focused = await read();
-    for (let i = 0; i < 3 && focused.focus !== '1'; i++) {
+    // (The language links in the intro come before it.)
+    for (let i = 0; i < 8 && focused.focus !== '1'; i++) {
       await page.keyboard.press('Tab');
       focused = await read();
     }
@@ -902,16 +961,18 @@ async function checkButtons(browser, site, crop, { label, dir, options, tap = fa
     }
     const to = order[i + 1];
     const from = order[i - 1];
-    const next = to ? PART_NAMES[partOf(to)] + (partOf(to) === partOf(now.stop) ? `, ${content.filmNav.continued}` : '') : undefined;
+    const next = to ? PART_NAMES[partOf(to)] + (partOf(to) === partOf(now.stop) ? `${comma}${c.filmNav.continued}` : '') : undefined;
     const back = from ? PART_NAMES[partOf(from)] : undefined;
     if (now.buttons.next?.label !== next) wrong.push(`${now.stop}: next shows "${now.buttons.next?.label}", not "${next}"`);
     if (now.buttons.back?.label !== back) wrong.push(`${now.stop}: back shows "${now.buttons.back?.label}", not "${back}"`);
-    if (now.buttons.next && now.buttons.next.name !== `${content.filmNav.next}: ${next}`) wrong.push(`${now.stop}: next reads "${now.buttons.next.name}"`);
-    if (now.buttons.back && now.buttons.back.name !== `${content.filmNav.back}: ${back}`) wrong.push(`${now.stop}: back reads "${now.buttons.back.name}"`);
+    if (now.buttons.next && now.buttons.next.name !== `${c.filmNav.next}: ${next}`) wrong.push(`${now.stop}: next reads "${now.buttons.next.name}"`);
+    if (now.buttons.back && now.buttons.back.name !== `${c.filmNav.back}: ${back}`) wrong.push(`${now.stop}: back reads "${now.buttons.back.name}"`);
   });
   record(label, 'each button shows the name of the part it leads to', wrong.length === 0 && down.length > 2,
     wrong.join('; ') || down.filter((s) => s.buttons.next).map((s) => s.buttons.next.label).join(' / '));
   record(label, 'the buttons are on the screen, off her head, her hands and the text', inTheWay.length === 0, [...new Set(inTheWay)].join('; '));
+  record(label, 'the labels on the see-through buttons reach 4.5:1 against the picture behind them', faint.length === 0 && contrasts.length > 4,
+    faint.join('; ') || `lowest ${Math.min(...contrasts).toFixed(2)}:1 over ${contrasts.length} labels`);
   const end = down.at(-1);
   record(label, 'the last press ends on the page, with the focus on its first heading', end.stop === 'page' && end.focus === 'learning-title', `focus on ${end.focus}`);
 
@@ -1038,51 +1099,59 @@ async function checkFallbacks(browser, site, manifest) {
   }
 
   // 5. Reduced motion and 6. no JavaScript, on both sizes.
-  const mustRead = await page0Texts();
   for (const [sizeName, base] of [['desktop', desktop], ['mobile', phone]]) {
-    for (const [mode, extra] of [['reduced-motion', { reducedMotion: 'reduce' }], ['no-javascript', { javaScriptEnabled: false }]]) {
-      const { context, page, log } = await openPage(browser, site, { ...base, ...extra });
-      await page.goto(site.url);
-      const cls = await page.locator('html').getAttribute('class');
-      const height = await page.evaluate(() => document.documentElement.scrollHeight);
-      const step = base.viewport.height * 0.8;
-      for (let y = 0; y < height; y += step) {
-        await page.evaluate((y) => window.scrollTo(0, y), y);
-        await sleep(mode === 'reduced-motion' ? 260 : 60);
-      }
-      await sleep(1100);
-      await page.evaluate(() => window.scrollTo(0, 0));
-      await sleep(300);
-      await stitched(page, path.join(out, `${mode}-${sizeName}.jpg`), base.viewport, mode === 'reduced-motion' ? 1100 : 250);
-
-      // Every text must be there and visible.
-      const problems = await page.evaluate((texts) => {
-        const body = document.body.innerText.replace(/\s+/g, ' ');
-        const missing = texts.filter((t) => !body.includes(t.replace(/\s+/g, ' ')));
-        const faded = [...document.querySelectorAll('main p, main li, main h1, main h2, main h3, main dd, main dt, footer p')].filter((el) => {
-          if (el.closest('.sr-only') || el.classList.contains('sr-only')) return false;
-          const cs = getComputedStyle(el);
-          if (cs.display === 'none') return !el.closest('.intro__status');
-          let o = 1;
-          for (let n = el; n && n !== document.documentElement; n = n.parentElement) o *= parseFloat(getComputedStyle(n).opacity);
-          return cs.visibility === 'hidden' || o < 0.99 || el.getBoundingClientRect().height < 4;
-        });
-        const images = [...document.querySelectorAll('main img')].filter((img) => !(img.complete && img.naturalWidth > 0)).length;
-        return { missing, faded: faded.map((el) => `${el.tagName}.${el.className}`.slice(0, 40)), images };
-      }, mustRead);
-      const film = await page.evaluate(() => document.querySelector('#film').offsetHeight / innerHeight);
-      const expected = mode === 'no-javascript' ? !cls : /film-off/.test(cls ?? '');
-      const plain = await page.evaluate(() => {
-        const nav = document.querySelector('[data-film-nav]');
-        return { nav: !!nav && getComputedStyle(nav).display !== 'none', bar: getComputedStyle(document.documentElement).scrollbarWidth };
-      });
-      record('fallbacks', `${mode} ${sizeName}: no film buttons, and the scrollbar is the browser's own`, !plain.nav && plain.bar !== 'none', `scrollbar-width: ${plain.bar}`);
-      record('fallbacks', `${mode} ${sizeName}: all text readable, stills shown, no scrubbing`,
-        expected && !problems.missing.length && !problems.faded.length && problems.images === 0 && film < 12 && log.errors.length === 0,
-        [`film is ${film.toFixed(1)} screens of normal flow`, problems.missing.length ? `missing: ${problems.missing.slice(0, 3).join(' / ')}` : '', problems.faded.length ? `not visible: ${problems.faded.slice(0, 4).join(', ')}` : '', problems.images ? `${problems.images} images not loaded` : '', log.errors.join(' | ')].filter(Boolean).join('; '));
-      await context.close();
-    }
+    for (const mode of ['reduced-motion', 'no-javascript']) await checkReadable(browser, site, { lang: 'en', sizeName, base, mode });
   }
+}
+
+const READ_MODES = { 'reduced-motion': { reducedMotion: 'reduce' }, 'no-javascript': { javaScriptEnabled: false } };
+
+/** Without the film (reduced motion, or no JavaScript): every text is there and readable, nothing scrubs. */
+async function checkReadable(browser, site, { lang, sizeName, base, mode }) {
+  const out = path.join(OUT, 'fallbacks');
+  await mkdir(out, { recursive: true });
+  const L = lang === 'en' ? '' : `${lang} `;
+  const mustRead = await page0Texts(LANGS.find((l) => l.lang === lang).file);
+  const { context, page, log } = await openPage(browser, site, { ...base, ...READ_MODES[mode] });
+  await page.goto(site.url);
+  const cls = await page.locator('html').getAttribute('class');
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  const step = base.viewport.height * 0.8;
+  for (let y = 0; y < height; y += step) {
+    await page.evaluate((y) => window.scrollTo(0, y), y);
+    await sleep(mode === 'reduced-motion' ? 260 : 60);
+  }
+  await sleep(1100);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await sleep(300);
+  await stitched(page, path.join(out, `${lang === 'en' ? '' : `${lang}-`}${mode}-${sizeName}.jpg`), base.viewport, mode === 'reduced-motion' ? 1100 : 250);
+
+  // Every text must be there and visible.
+  const problems = await page.evaluate((texts) => {
+    const body = document.body.innerText.replace(/\s+/g, ' ');
+    const missing = texts.filter((t) => !body.includes(t.replace(/\s+/g, ' ')));
+    const faded = [...document.querySelectorAll('main p, main li, main h1, main h2, main h3, main dd, main dt, footer p')].filter((el) => {
+      if (el.closest('.sr-only') || el.classList.contains('sr-only')) return false;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none') return !el.closest('.intro__status');
+      let o = 1;
+      for (let n = el; n && n !== document.documentElement; n = n.parentElement) o *= parseFloat(getComputedStyle(n).opacity);
+      return cs.visibility === 'hidden' || o < 0.99 || el.getBoundingClientRect().height < 4;
+    });
+    const images = [...document.querySelectorAll('main img, footer img')].filter((img) => !(img.complete && img.naturalWidth > 0)).length;
+    return { missing, faded: faded.map((el) => `${el.tagName}.${el.className}`.slice(0, 40)), images };
+  }, mustRead);
+  const film = await page.evaluate(() => document.querySelector('#film').offsetHeight / innerHeight);
+  const expected = mode === 'no-javascript' ? !cls : /film-off/.test(cls ?? '');
+  const plain = await page.evaluate(() => {
+    const nav = document.querySelector('[data-film-nav]');
+    return { nav: !!nav && getComputedStyle(nav).display !== 'none', bar: getComputedStyle(document.documentElement).scrollbarWidth };
+  });
+  record('fallbacks', `${L}${mode} ${sizeName}: no film buttons, and the scrollbar is the browser's own`, !plain.nav && plain.bar !== 'none', `scrollbar-width: ${plain.bar}`);
+  record('fallbacks', `${L}${mode} ${sizeName}: all text readable, stills shown, no scrubbing`,
+    expected && !problems.missing.length && !problems.faded.length && problems.images === 0 && film < 12 && log.errors.length === 0,
+    [`${mustRead.length} texts, film is ${film.toFixed(1)} screens of normal flow`, problems.missing.length ? `missing: ${problems.missing.slice(0, 3).join(' / ')}` : '', problems.faded.length ? `not visible: ${problems.faded.slice(0, 4).join(', ')}` : '', problems.images ? `${problems.images} images not loaded` : '', log.errors.join(' | ')].filter(Boolean).join('; '));
+  await context.close();
 }
 
 /** One tall picture of the whole page, made of viewport screenshots (a full-page capture resizes the window, which changes the layout). */
@@ -1103,11 +1172,11 @@ async function stitched(page, file, viewport, pause) {
 }
 
 /** Text the page must contain, taken from the built HTML itself (every paragraph, heading and list item). */
-async function page0Texts() {
-  const html = await readFile(path.join(DIST, 'index.html'), 'utf8');
+async function page0Texts(file = 'index.html') {
+  const html = await readFile(path.join(DIST, file), 'utf8');
   const strip = (s) => s.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
   const texts = [];
-  for (const m of html.matchAll(/<(h2|h3|dd|p class="(?:about__lead|about__body|desk__line|project__summary|rail__where|footer__note)")[^>]*>([\s\S]*?)<\/(?:h2|h3|dd|p)>/g)) {
+  for (const m of html.matchAll(/<(h2|h3|dd|p class="(?:about__lead|about__body|desk__line|project__summary|rail__where|growing__lead|growing__stack|growing__title|growing__text|footer__roles|footer__note)")[^>]*>([\s\S]*?)<\/(?:h2|h3|dd|p)>/g)) {
     const text = strip(m[2]);
     if (text && !texts.includes(text)) texts.push(text);
   }
@@ -1116,9 +1185,11 @@ async function page0Texts() {
 
 // ------------------------------------------------------------------ accessibility
 
-async function checkA11y(browser, site) {
-  const out = path.join(OUT, 'a11y');
+async function checkA11y(browser, site, lang = 'en') {
+  const out = path.join(OUT, lang === 'en' ? 'a11y' : `${lang}-a11y`);
   await mkdir(out, { recursive: true });
+  const L = lang === 'en' ? '' : `${lang}: `;
+  const dir = contents[lang].dir;
   const AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
   const summary = (violations) => violations.map((v) => `${v.id} x${v.nodes.length}: ${v.nodes.slice(0, 3).map((n) => `${n.target.join(' ')} [${(n.any[0]?.message ?? n.failureSummary ?? '').slice(0, 150)}]`).join(' / ')}`).join('; ');
 
@@ -1131,9 +1202,9 @@ async function checkA11y(browser, site) {
       for (let y = 0; y < height; y += options.viewport.height * 0.8) { await page.evaluate((y) => window.scrollTo(0, y), y); await sleep(200); }
       await sleep(1200);
       const res = await new AxeBuilder({ page }).withTags(AA).analyze();
-      record('accessibility', `axe WCAG A/AA, whole page as stills and text, ${name}`, res.violations.length === 0, summary(res.violations) || `${res.passes.length} rules passed`);
+      record('accessibility', `${L}axe WCAG A/AA, whole page as stills and text, ${name}`, res.violations.length === 0, summary(res.violations) || `${res.passes.length} rules passed`);
       const best = await new AxeBuilder({ page }).withTags(['best-practice']).analyze();
-      record('accessibility', `axe best practices, ${name}`, best.violations.length === 0, summary(best.violations));
+      record('accessibility', `${L}axe best practices, ${name}`, best.violations.length === 0, summary(best.violations));
       await context.close();
     }
     // The film itself: intro, and the page once the film is behind.
@@ -1150,7 +1221,7 @@ async function checkA11y(browser, site) {
       for (let y = from; y < to; y += options.viewport.height * 0.8) { await page.evaluate((y) => window.scrollTo(0, y), y); await sleep(220); }
       await settle(page, log, 1300);
       const end = await new AxeBuilder({ page }).withTags(AA).analyze();
-      record('accessibility', `axe WCAG A/AA, film mode at the intro and at the page, ${name}`, top.violations.length + end.violations.length === 0, summary([...top.violations, ...end.violations]));
+      record('accessibility', `${L}axe WCAG A/AA, film mode at the intro and at the page, ${name}`, top.violations.length + end.violations.length === 0, summary([...top.violations, ...end.violations]));
       await context.close();
     }
   }
@@ -1166,13 +1237,23 @@ async function checkA11y(browser, site) {
       canvas: document.querySelector('canvas')?.getAttribute('aria-label') ?? '',
       canvasRole: document.querySelector('canvas')?.getAttribute('role') ?? '',
       lang: document.documentElement.lang,
+      dir: document.documentElement.dir || 'ltr',
+      filmDir: document.querySelector('#film')?.getAttribute('dir') ?? '',
+      pageDir: document.querySelector('main > .page')?.getAttribute('dir') ?? '',
+      alternates: [...document.querySelectorAll('link[rel="alternate"][hreflang]')].map((l) => l.hreflang).sort().join(' '),
+      switcher: [...document.querySelectorAll('.langs--footer a[hreflang]')].map((a) => `${a.hreflang}:${a.getAttribute('href')}`).join(' '),
+      current: document.querySelector('.langs--footer [aria-current="page"]')?.getAttribute('lang') ?? '',
       landmarks: { main: document.querySelectorAll('main').length, footer: document.querySelectorAll('footer').length },
     }));
     const jumps = s.headings.filter(([level], i) => i > 0 && level > s.headings[i - 1][0] + 1).map(([level, text]) => `h${level} "${text}"`);
     const h1 = s.headings.filter(([level]) => level === 1);
-    record('accessibility', 'one h1, heading levels in order', h1.length === 1 && s.headings[0][0] === 1 && jumps.length === 0, `${s.headings.length} headings, h1 "${h1[0]?.[1]}"${jumps.length ? `, jumps at ${jumps.join(', ')}` : ''}`);
-    record('accessibility', 'every image has alt text, the canvas has a label', s.noAlt.length === 0 && s.canvasRole === 'img' && s.canvas.length > 20, `${s.images} images; canvas: "${s.canvas.slice(0, 70)}"`);
-    record('accessibility', 'language and landmarks', s.lang === 'en' && s.landmarks.main === 1 && s.landmarks.footer === 1, `lang=${s.lang}`);
+    record('accessibility', `${L}one h1, heading levels in order`, h1.length === 1 && s.headings[0][0] === 1 && jumps.length === 0, `${s.headings.length} headings, h1 "${h1[0]?.[1]}"${jumps.length ? `, jumps at ${jumps.join(', ')}` : ''}`);
+    record('accessibility', `${L}every image has alt text, the canvas has a label`, s.noAlt.length === 0 && s.canvasRole === 'img' && s.canvas.length > 20, `${s.images} images; canvas: "${s.canvas.slice(0, 70)}"`);
+    record('accessibility', `${L}language, direction and landmarks`, s.lang === lang && s.dir === dir && s.pageDir === dir && s.landmarks.main === 1 && s.landmarks.footer === 1,
+      `lang=${s.lang} dir=${s.dir}, page dir=${s.pageDir}, film dir=${s.filmDir || 'inherited'}`);
+    const others = LANGS.filter((l) => l.lang !== lang).map((l) => `${l.lang}:${l.href}`).join(' ');
+    record('accessibility', `${L}the other languages are linked, this one is marked as current`, s.alternates === 'ar en tr x-default' && s.switcher === others && s.current === lang,
+      `alternates ${s.alternates}; links ${s.switcher}; current ${s.current}`);
     await writeFile(path.join(out, 'headings.txt'), s.headings.map(([level, text]) => `${'  '.repeat(level - 1)}h${level} ${text}`).join('\n'));
     await context.close();
   }
@@ -1196,7 +1277,7 @@ async function checkA11y(browser, site) {
       return { top: Math.round(target.getBoundingClientRect().top), focus: document.activeElement?.id || document.activeElement?.tagName };
     });
     await page.screenshot({ path: path.join(out, 'keyboard-2-after-skip.png') });
-    record('accessibility', 'keyboard: first Tab is a visible skip link that leaves the film', firstStop.skip && firstStop.onScreen && Math.abs(after.top) < 4 && after.focus === 'learning-title',
+    record('accessibility', `${L}keyboard: first Tab is a visible skip link that leaves the film`, firstStop.skip && firstStop.onScreen && Math.abs(after.top) < 4 && after.focus === 'learning-title',
       `"${firstStop.text}", lands ${after.top}px from the top of Learning, focus on ${after.focus}`);
 
     // (The copy of the page on the laptop screen in the film is not counted: it is inert, a picture of the page.)
@@ -1224,7 +1305,7 @@ async function checkA11y(browser, site) {
     }
     const inPage = stops.filter((s) => s.inPage);
     const bad = inPage.filter((s) => !s.ring || !s.onScreen);
-    record('accessibility', 'keyboard: every link is reachable, on screen and has a focus ring', inPage.length === expected && bad.length === 0,
+    record('accessibility', `${L}keyboard: every link is reachable, on screen and has a focus ring`, inPage.length === expected && bad.length === 0,
       `${inPage.length} of ${expected} links reached${bad.length ? `, problems: ${bad.map((b) => b.text).join(', ')}` : ''}`);
     await writeFile(path.join(out, 'tab-order.txt'), stops.map((s, i) => `${i + 1}. ${s.text}`).join('\n'));
 
@@ -1233,9 +1314,104 @@ async function checkA11y(browser, site) {
     await page.keyboard.press('Enter');
     await settle(page, log, 900);
     const y = await page.evaluate(() => scrollY);
-    record('accessibility', 'keyboard: "back to top" returns to the start of the film', y === 0, `scrollY ${y}`);
+    record('accessibility', `${L}keyboard: "back to top" returns to the start of the film`, y === 0, `scrollY ${y}`);
     await context.close();
   }
+}
+
+// ------------------------------------------------------------------ the page after the film, and the footer
+
+/** Her figure in the footer picture (master-arms-crossed), as a share of the image: [x0, y0, x1, y1]. */
+const FOOTER_FIGURE = [0.375, 0.06, 0.625, 1];
+
+/**
+ * The motion on the page (src/motion.ts) must end on the page as written, and the footer
+ * must end lit, with her name beside her: off her figure and readable on the wall.
+ */
+async function checkPage(browser, site, { lang = 'en', label, dir, options }) {
+  const out = path.join(OUT, dir);
+  await mkdir(out, { recursive: true });
+  const { context, page, log } = await openPage(browser, site, options);
+  await page.goto(site.free);
+  await waitReady(page);
+  // Down through the page at reading pace, so that every effect starts where it should.
+  const from = await page.evaluate(() => document.querySelector('main > .page').getBoundingClientRect().top + scrollY);
+  const to = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+  const vh = options.viewport.height;
+  for (let y = from; y < to; y += vh * 0.45) { await page.evaluate((y) => window.scrollTo(0, y), y); await sleep(160); }
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await settle(page, log, 2200);
+  await page.screenshot({ path: path.join(out, `${lang}-footer.png`) });
+
+  const end = await page.evaluate(() => {
+    const moved = (el) => { const t = getComputedStyle(el).transform; return t !== 'none' && t !== 'matrix(1, 0, 0, 1, 0, 0)'; };
+    const opacity = (el) => { let o = 1; for (let n = el; n && n !== document.documentElement; n = n.parentElement) o *= parseFloat(getComputedStyle(n).opacity); return o; };
+    const photo = document.querySelector('[data-footer-photo]');
+    const filter = getComputedStyle(photo).filter;
+    return {
+      lines: document.querySelectorAll('main > .page .split-line').length,
+      words: document.querySelectorAll('main > .page .split-word').length,
+      left: [
+        ...[...document.querySelectorAll('main > .page .split-line, .footer__line > span')].filter(moved).map((el) => `moved: ${el.textContent.slice(0, 24)}`),
+        ...[...document.querySelectorAll('main > .page .split-word, .project__tech > *, .skills__list > *, .contact__links > *, .footer__roles')].filter((el) => opacity(el) < 0.99).map((el) => `faded: ${el.textContent.trim().slice(0, 24)}`),
+        ...[...document.querySelectorAll('main > .page [data-rail]')].filter((r) => parseFloat(getComputedStyle(r).getPropertyValue('--rail-fill') || '0') < 0.999).map(() => 'a rail is not drawn to its end'),
+      ],
+      lit: filter === 'none' || /^brightness\(1\) saturate\(1\)$/.test(filter),
+      filter,
+    };
+  });
+  record(label, 'the page motion ends on the page as written, the footer ends lit', end.left.length === 0 && end.lit && end.lines > 3 && end.words > 5,
+    end.left.slice(0, 5).join('; ') || `${end.lines} heading lines, ${end.words} words, picture ${end.filter}`);
+
+  // Her name and roles: off her figure, and readable on the picture behind them.
+  const geo = await page.evaluate(() => {
+    const img = document.querySelector('[data-footer-photo]');
+    const r = img.getBoundingClientRect();
+    const texts = [...document.querySelectorAll('.footer__line > span, .footer__roles')].map((el) => {
+      const b = el.getBoundingClientRect();
+      return { text: el.textContent.trim(), big: !el.matches('.footer__roles'), color: getComputedStyle(el).color, box: { left: b.left, top: b.top, right: b.right, bottom: b.bottom } };
+    });
+    return { img: { left: r.left, top: r.top, width: r.width, height: r.height, nw: img.naturalWidth, nh: img.naturalHeight, pos: getComputedStyle(img).objectPosition }, texts, vw: innerWidth, vh: innerHeight };
+  });
+  const { img } = geo;
+  // object-fit: cover, placed at its object-position.
+  const scale = Math.max(img.width / img.nw, img.height / img.nh);
+  const [px, py] = img.pos.split(' ').map((v) => parseFloat(v) / 100);
+  const ox = img.left + (img.width - img.nw * scale) * px;
+  const oy = img.top + (img.height - img.nh * scale) * py;
+  const figure = {
+    left: ox + FOOTER_FIGURE[0] * img.nw * scale, top: oy + FOOTER_FIGURE[1] * img.nh * scale,
+    right: ox + FOOTER_FIGURE[2] * img.nw * scale, bottom: oy + FOOTER_FIGURE[3] * img.nh * scale,
+  };
+  const on = geo.texts.filter((t) => overlap(t.box, figure)).map((t) => t.text);
+  record(label, 'footer: her name and roles stay off her figure', on.length === 0 && geo.texts.length === 3, on.join(', ') || `${geo.texts.length} texts clear of her`);
+
+  const hide = await page.addStyleTag({ content: '.footer__sign { visibility: hidden !important; }' });
+  const png = await page.screenshot({ animations: 'disabled' });
+  await hide.evaluate((el) => el.remove());
+  const dpr = await page.evaluate(() => devicePixelRatio);
+  const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const weak = [];
+  const seen = [];
+  for (const t of geo.texts) {
+    const ink = luminance(...parseRgb(t.color));
+    const ratios = [];
+    const b = t.box;
+    for (let y = Math.max(0, Math.round(b.top * dpr)); y < Math.min(info.height, Math.round(b.bottom * dpr)); y += 2) {
+      for (let x = Math.max(0, Math.round(b.left * dpr)); x < Math.min(info.width, Math.round(b.right * dpr)); x += 2) {
+        const i = (y * info.width + x) * 3;
+        ratios.push(contrast(ink, luminance(data[i], data[i + 1], data[i + 2])));
+      }
+    }
+    ratios.sort((a, b) => a - b);
+    const ratio = ratios[Math.floor(ratios.length * 0.02)] ?? 0;
+    seen.push(`${t.text.slice(0, 18)} ${ratio.toFixed(1)}`);
+    // Her name is large text (3:1); the roles are small (4.5:1).
+    if (ratio < (t.big ? 3 : 4.5)) weak.push(`${t.text} ${ratio.toFixed(2)}:1`);
+  }
+  record(label, 'footer: her name and roles reach AA contrast on the picture behind them', weak.length === 0 && seen.length === 3, weak.join('; ') || seen.join(', '));
+  record(label, 'no console errors', log.errors.length === 0, log.errors.slice(0, 4).join(' | '));
+  await context.close();
 }
 
 // ------------------------------------------------------------------ static facts
@@ -1251,26 +1427,32 @@ async function dirSize(dir) {
 }
 
 async function checkStatic(site, manifest) {
-  const html = await readFile(path.join(DIST, 'index.html'), 'utf8');
   const robots = await readFile(path.join(DIST, 'robots.txt'), 'utf8').catch(() => '');
   const { NOT_PUBLIC_YET } = await import('../site.config.ts');
-  const hasMeta = /<meta name="robots" content="noindex, nofollow">/.test(html);
   const blocksAll = /User-agent: \*\s+Disallow: \/\s*$/m.test(robots);
-  record('build', `NOT_PUBLIC_YET=${NOT_PUBLIC_YET}: robots meta and robots.txt agree`, NOT_PUBLIC_YET ? hasMeta && blocksAll : !hasMeta && !blocksAll, robots.trim().replace(/\n/g, ' / '));
+  const forbidden = [/\+?\d[\d ()-]{8,}\d/, /date of birth|born on|marital|nationality|\bGPA\b|grade point|referee|signature/i];
+  for (const { lang, file } of LANGS) {
+    const html = await readFile(path.join(DIST, file), 'utf8');
+    const hasMeta = /<meta name="robots" content="noindex, nofollow">/.test(html);
+    record('build', `${file}: NOT_PUBLIC_YET=${NOT_PUBLIC_YET}, robots meta and robots.txt agree`, NOT_PUBLIC_YET ? hasMeta && blocksAll : !hasMeta && !blocksAll, robots.trim().replace(/\n/g, ' / '));
 
-  const absolute = [...html.matchAll(/(?:src|href|srcset)="([^"]+)"/g)].map((m) => m[1]).filter((u) => u.startsWith('/') && !u.startsWith('//'));
-  record('build', 'index.html uses relative paths only', absolute.length === 0, absolute.join(', '));
+    const absolute = [...html.matchAll(/(?:src|href|srcset)="([^"]+)"/g)].map((m) => m[1]).filter((u) => u.startsWith('/') && !u.startsWith('//'));
+    record('build', `${file} uses relative paths only`, absolute.length === 0, absolute.join(', '));
 
-  const remote = [...html.matchAll(/<(?:script|link|img|source|iframe)[^>]+(?:src|href|srcset)="(https?:)?\/\/[^"]+"/g)].map((m) => m[0].slice(0, 80));
-  record('build', 'no script, style, font or image from another host', remote.length === 0, remote.join(', '));
+    const remote = [...html.matchAll(/<(?:script|link|img|source|iframe)[^>]+(?:src|href|srcset)="(https?:)?\/\/[^"]+"/g)].map((m) => m[0].slice(0, 80));
+    record('build', `${file}: no script, style, font or image from another host`, remote.length === 0, remote.join(', '));
+
+    const text = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ');
+    const hits = forbidden.flatMap((re) => text.match(re) ?? []);
+    record('build', `${file}: no phone number or other private data in the page text`, hits.length === 0, hits.join(', '));
+
+    const head = html.match(/<html[^>]*>/)?.[0] ?? '';
+    const c = contents[lang];
+    record('build', `${file}: <html lang="${lang}"${c.dir === 'rtl' ? ' dir="rtl"' : ''}>`, head.includes(`lang="${lang}"`) && (c.dir === 'rtl') === head.includes('dir="rtl"'), head);
+  }
 
   const has = async (rel) => stat(path.join(DIST, rel)).then(() => true, () => false);
   record('build', 'dist has .nojekyll and no source footage', (await has('.nojekyll')) && !(await has('source')) && !(await has('video')), '');
-
-  const forbidden = [/\+?\d[\d ()-]{8,}\d/, /date of birth|born on|marital|nationality|\bGPA\b|grade point|referee|signature/i];
-  const text = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ');
-  const hits = forbidden.flatMap((re) => text.match(re) ?? []);
-  record('build', 'no phone number or other private data in the page text', hits.length === 0, hits.join(', '));
 
   const d = await dirSize(path.join(DIST, 'film', manifest.desktop.dir));
   const m = await dirSize(path.join(DIST, 'film', manifest.mobile.dir));
@@ -1332,6 +1514,24 @@ async function main() {
     }
     if (wants('fallbacks')) await checkFallbacks(chrome, site, manifest);
     if (wants('a11y')) await checkA11y(chrome, site);
+    if (wants('page')) {
+      for (const { lang } of LANGS) {
+        await checkPage(chrome, forLang(site, lang), { lang, label: `page and footer, ${lang}, desktop 1440x900 (Chromium)`, dir: 'desktop-1440x900', options: desktop });
+        await checkPage(safari, forLang(site, lang), { lang, label: `page and footer, ${lang}, mobile 390x844 (WebKit)`, dir: 'mobile-390x844', options: phone });
+      }
+    }
+    if (wants('i18n')) {
+      for (const lang of ['ar', 'tr']) {
+        const s = forLang(site, lang);
+        film[`desktop-${lang}`] = await checkFilm(chrome, s, manifest, crop, { label: `${lang}, desktop 1440x900 (Chromium)`, dir: `${lang}-desktop-1440x900`, options: desktop, dpr: 1 });
+        film[`mobile-${lang}`] = await checkFilm(safari, s, manifest, crop, { label: `${lang}, mobile 390x844 (WebKit)`, dir: `${lang}-mobile-390x844`, options: phone, dpr: 3 });
+        await checkButtons(chrome, s, crop, { lang, label: `${lang}, buttons, desktop 1440x900, mouse and keyboard (Chromium)`, dir: `${lang}-desktop-1440x900`, options: desktop, keyboard: true });
+        await checkButtons(safari, s, crop, { lang, label: `${lang}, buttons, mobile 393x659, taps (WebKit)`, dir: `${lang}-mobile-393x659`, options: { ...phone, viewport: { width: 393, height: 659 } }, tap: true });
+        await checkReadable(chrome, s, { lang, sizeName: 'desktop', base: desktop, mode: 'reduced-motion' });
+        await checkReadable(chrome, s, { lang, sizeName: 'mobile', base: chromePhone, mode: 'no-javascript' });
+        await checkA11y(chrome, s, lang);
+      }
+    }
   } finally {
     await chrome.close();
     await safari.close();

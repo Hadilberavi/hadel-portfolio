@@ -442,16 +442,6 @@ async function buildStills() {
   return result;
 }
 
-async function buildPortrait() {
-  const file = await findStill('master-close');
-  if (!file) return;
-  const dir = path.join(ROOT, 'public/img');
-  await fs.mkdir(dir, { recursive: true });
-  for (const w of [360, 720]) {
-    await sharp(file).resize(w, Math.round((w * 4) / 3), { fit: 'cover', position: 'top' }).webp({ quality: 80, effort: 5 }).toFile(path.join(dir, `portrait-${w}.webp`));
-  }
-}
-
 // ---------------------------------------------------------------- run
 
 need('ffmpeg');
@@ -497,9 +487,8 @@ for (const scene of scenes) {
   screenFrame = { buf: lastFrame, cx: lastCx, id: scene.id };
 }
 
-console.log('Stills and portrait');
+console.log('Stills');
 const stills = await buildStills();
-await buildPortrait();
 
 // The laptop screen is measured on the last picture of the film: the last frame of the
 // last clip there is, or the still that stands in when that clip is missing.
