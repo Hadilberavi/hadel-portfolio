@@ -13,6 +13,7 @@ A one-page static site. A short film of Hadel plays forwards and backwards with 
 | `npm run frames` | Turns the clips in `source/video/` into film frames. Needs `ffmpeg`. |
 | `npm run check` | Builds nothing. Tests the existing `dist/` in real browsers (see below). |
 | `npm run deploy` | Builds, then publishes `dist/` to Cloudflare at hadelberawi.com (see "Deploy"). |
+| `npm run check:live` | Compares the live site with `dist/` and looks for anything added on the way. Run it after a deploy. |
 
 ## Change the text
 
@@ -109,6 +110,8 @@ The site is uploaded as plain files (static assets). There is no server code.
 - To add `www.hadelberawi.com`, add it to `domains`.
 - To take the site offline: Cloudflare dashboard > Workers & Pages > `hadel-portfolio` > Settings > Domains & Routes, remove the domain; or delete the project there.
 - [`public/_headers`](public/_headers) tells Cloudflare which files a browser may keep (the hashed files under `assets/` and the frames of the film). GitHub Pages ignores that file.
+- The same file sends the page with `Cache-Control: no-transform`. Without it Cloudflare may add its Web Analytics script to the page and rewrite the email address, which would break the "no tracking, no third-party requests" rule. Keep that line. (The switch for it is in the Cloudflare dashboard under Web Analytics, Manage site.)
+- After a deploy, `npm run check:live` fetches every file from the live site and compares it with `dist/`, confirms that nothing else is served and nothing was added (scripts, cookies), and opens the page in Chromium and WebKit to see that only hadelberawi.com is asked. It reads the address from `cloudflare.config.ts`.
 - A push to GitHub does not deploy.
 
 ### GitHub Pages

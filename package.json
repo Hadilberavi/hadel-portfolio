@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "frames": "node scripts/extract-frames.mjs",
     "check": "node scripts/check.mjs",
+    "check:live": "node scripts/check-live.mjs",
     "deploy": "npm run build && cf deploy dist"
   },
   "devDependencies": {

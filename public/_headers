@@ -10,3 +10,12 @@
   Cache-Control: public, max-age=31556952, immutable
 /film/m/*
   Cache-Control: public, max-age=31556952, immutable
+
+# The page itself must reach the visitor exactly as it was built. Cloudflare can rewrite
+# HTML on its way out: it adds its Web Analytics script (tracking, and a request to
+# another host; switched on by default for a domain it serves) and replaces email
+# addresses with a link that needs a script of its own. `no-transform` forbids both.
+# The other directives are what Cloudflare sends for a page anyway.
+/
+  ! Cache-Control
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
