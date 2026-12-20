@@ -155,11 +155,22 @@ for (const f of ['.DS_Store', 'film/.DS_Store', '_headers', 'source/video/01-wal
 }
 record('nothing but the build is served', absent.length === 0, absent.join('; '));
 
-// ---- other names for the site
-for (const [name, url] of [['http', site.replace('https:', 'http:') + '/'], ['www', `https://www.${host}/`]]) {
-  try { const r = await get(url, { redirect: 'manual' }); console.log(`  note ${name}: ${url} answers ${r.status}${h(r, 'location') ? ` -> ${h(r, 'location')}` : ''}`); }
-  catch (e) { console.log(`  note ${name}: ${url} does not answer (${e.code ?? e.message})`); }
+// ---- plain http must lead to https, with the path and the query kept
+{
+  const paths = ['/', '/robots.txt', '/?scroll=free'];
+  const wrongWay = [];
+  for (const p of paths) {
+    try {
+      const r = await get(site.replace('https:', 'http:') + p);
+      if (![301, 308].includes(r.status) || h(r, 'location') !== site + p) wrongWay.push(`${p}: ${r.status} ${h(r, 'location')}`);
+    } catch (e) { wrongWay.push(`${p}: ${e.code ?? e.message}`); }
+  }
+  record('plain http redirects to https', wrongWay.length === 0, wrongWay.join('; ') || `${paths.length} addresses, path and query kept`);
 }
+
+// ---- other names for the site
+try { const r = await get(`https://www.${host}/`); console.log(`  note www: https://www.${host}/ answers ${r.status}${h(r, 'location') ? ` -> ${h(r, 'location')}` : ''}`); }
+catch (e) { console.log(`  note www: https://www.${host}/ does not answer (${e.code ?? e.message})`); }
 
 // ---- in real browsers: only this host is asked, no cookies, no errors, the film runs
 for (const [name, type, viewport] of [['Chromium 1440x900', chromium, { width: 1440, height: 900 }], ['WebKit 390x844', webkit, { width: 390, height: 844 }]]) {

@@ -108,6 +108,7 @@ The settings are in [`cloudflare.config.ts`](cloudflare.config.ts):
 The site is uploaded as plain files (static assets). There is no server code.
 
 - To add `www.hadelberawi.com`, add it to `domains`.
+- Plain `http://` redirects to `https://`. That is the zone setting "Always Use HTTPS" (Cloudflare dashboard > hadelberawi.com > SSL/TLS > Edge Certificates), switched on for this domain; it is not part of this repository. `npm run check:live` tests it.
 - To take the site offline: Cloudflare dashboard > Workers & Pages > `hadel-portfolio` > Settings > Domains & Routes, remove the domain; or delete the project there.
 - [`public/_headers`](public/_headers) tells Cloudflare which files a browser may keep (the hashed files under `assets/` and the frames of the film). GitHub Pages ignores that file.
 - The same file sends the page with `Cache-Control: no-transform`. Without it Cloudflare may add its Web Analytics script to the page and rewrite the email address, which would break the "no tracking, no third-party requests" rule. Keep that line. (The switch for it is in the Cloudflare dashboard under Web Analytics, Manage site.)
