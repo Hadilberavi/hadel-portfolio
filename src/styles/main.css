@@ -43,6 +43,14 @@
     font-family: var(--font-sans);
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    /*
+     * The picture of the film is wider than a narrow window, and much wider while it
+     * zooms into the laptop. Nothing of that may make the page movable sideways.
+     * With this the `overflow-x: clip` of the body below cuts at the body itself;
+     * without it a browser hands the body's value to the window, where the part
+     * outside is hidden but can still be scrolled to by scripts and by focus.
+     */
+    overflow-x: hidden;
   }
 
   /*
@@ -394,7 +402,7 @@
     z-index: 2;
     height: 100vh;
     height: 100svh;
-    /* No overflow-x: clip here: Safari then cuts the stage off at its bottom as well. The body clips sideways. */
+    /* No overflow-x: clip here: Safari then cuts the stage off at its bottom as well. The body clips sideways (see `html`). */
   }
   /*
    * The stage is as tall as the smallest viewport. When a phone's browser bars are

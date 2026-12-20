@@ -133,6 +133,20 @@ async function waitReady(page) {
   await page.waitForFunction(() => !document.documentElement.classList.contains('is-locked'));
 }
 
+/**
+ * Runs in the page: how far the page can be moved sideways. The picture of the film is
+ * wider than a narrow window, and far wider while it zooms into the laptop: none of
+ * that may be reachable, by a script or by focus either.
+ */
+function sideways() {
+  const root = document.documentElement;
+  const y = scrollY;
+  window.scrollTo(400, y);
+  const moved = scrollX;
+  window.scrollTo(0, y);
+  return Math.max(moved, root.scrollWidth - root.clientWidth);
+}
+
 /** Scrolls so that the film's playhead is at plan time `t`. */
 async function gotoTime(page, plan, t) {
   await page.evaluate(
@@ -367,6 +381,7 @@ async function checkFilm(browser, site, manifest, crop, { label, dir, options, d
   record(label, 'film length', true, `${Math.round(plan.end)} vh of scroll for ${marks.length} checkpoints, ${tall ? 'tall' : 'wide'} layout`);
 
   const shots = new Map();
+  const movable = [];
   const frameIssues = [], faceIssues = [], edgeIssues = [], contrastIssues = [];
   const screenLooks = {};
   let handOver = null;
@@ -380,6 +395,8 @@ async function checkFilm(browser, site, manifest, crop, { label, dir, options, d
     const png = await page.screenshot({ path: file, animations: 'disabled' });
     shots.set(mark.name, png);
     const state = await page.evaluate(readState);
+    const aside = await page.evaluate(sideways);
+    if (aside > 0) movable.push(`${mark.name}: ${aside}px`);
 
     // The end of the film: the copy of the page on the stage must be the same picture as the page that takes over.
     if (mark.name === 'page-begins') {
@@ -515,6 +532,7 @@ async function checkFilm(browser, site, manifest, crop, { label, dir, options, d
     `dark (text) pixels on the screen: ${(screenLooks.blank * 100).toFixed(2)}% before, ${(screenLooks.page * 100).toFixed(2)}% at the stop`);
   record(label, 'the film ends on the page itself, with no jump', Boolean(handOver?.done) && handOver.left.length === 0 && handOver.diff.share <= 0.001,
     handOver ? `${handOver.done && !handOver.left.length ? 'the stage has stepped aside' : `still in front of the page: ${handOver.left.join(', ') || 'the stage'}`}; its copy of the page differs from the page in ${(handOver.diff.share * 100).toFixed(3)}% of pixels` : 'never reached');
+  record(label, 'the page cannot be moved sideways, in the film or after it', movable.length === 0, movable.join('; '));
   record(label, 'each checkpoint shows the right frame', frameIssues.length === 0, frameIssues.join('; ') || `largest difference ${worstFrame.toFixed(2)}/255`);
   record(label, 'scrolling back up reproduces every checkpoint', reverseIssues.length === 0, reverseIssues.join('; ') || `largest difference ${(worstReverse * 100).toFixed(3)}% of pixels`);
   record(label, 'text stays off her head, hand and laptop', faceIssues.length === 0, [...new Set(faceIssues)].join('; '));
@@ -658,6 +676,7 @@ async function checkStops(browser, site, { label, dir, options, input }) {
   const down = [await where()];
   const shots = new Map([['intro', await page.screenshot({ path: path.join(out, '01-intro.png'), animations: 'disabled' })]]);
   const times = [];
+  const aside = [];
   for (let i = 0; i < 14 && down.at(-1).stop !== 'page'; i++) {
     const t0 = Date.now();
     await push(page, input, 1, cdp);
@@ -668,10 +687,13 @@ async function checkStops(browser, site, { label, dir, options, input }) {
     const now = await where();
     down.push(now);
     shots.set(now.stop, await page.screenshot({ path: path.join(out, `${String(i + 2).padStart(2, '0')}-${now.stop || 'between'}.png`), animations: 'disabled' }));
+    const room = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (room > 0) aside.push(`${now.stop}: ${room}px`);
   }
   const order = down.map((s) => s.stop || '(between)').join(' ');
   const pattern = wide ? /^intro name about desk stack screen page$/ : /^intro name about( about-\d+)* desk stack( stack-\d+)* screen page$/;
   record(label, 'one gesture moves the film one stop on', pattern.test(order), `${order}; a move takes ${Math.min(...times)} to ${Math.max(...times)} ms`);
+  record(label, 'no stop leaves room to move the page sideways', aside.length === 0, aside.join('; '));
 
   // ---- the page after the film scrolls freely, and scrolling up in it ends at its top
   const top = down.at(-1).y;
