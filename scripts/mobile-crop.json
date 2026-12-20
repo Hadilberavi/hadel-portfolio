@@ -1,0 +1,55 @@
+{
+  "about": "Crop window for the mobile frame set. The window is full height and square, so the film fills the width of a phone and leaves room for text below. 'cx' is the horizontal centre of the window as a fraction of the 16:9 frame (0 = left edge, 1 = right edge). 't' is the position in the clip, from 0 (first frame) to 1 (last frame). Values between two keyframes are interpolated and then smoothed. The last cx of a scene should equal the first cx of the next scene, because the two frames are the same picture.",
+  "aspect": [1, 1],
+  "output": [760, 760],
+  "scenes": {
+    "01-walk": [
+      { "t": 0, "cx": 0.5 },
+      { "t": 1, "cx": 0.5 }
+    ],
+    "02-step-aside": [
+      { "t": 0, "cx": 0.5 },
+      { "t": 0.167, "cx": 0.5 },
+      { "t": 0.25, "cx": 0.555 },
+      { "t": 0.333, "cx": 0.655 },
+      { "t": 0.417, "cx": 0.68 },
+      { "t": 0.5, "cx": 0.7 },
+      { "t": 1, "cx": 0.7 }
+    ],
+    "03-to-desk": [
+      { "t": 0, "cx": 0.7 },
+      { "t": 0.119, "cx": 0.7 },
+      { "t": 0.167, "cx": 0.69 },
+      { "t": 0.25, "cx": 0.585 },
+      { "t": 0.333, "cx": 0.45 },
+      { "t": 0.417, "cx": 0.37 },
+      { "t": 0.5, "cx": 0.39 },
+      { "t": 0.583, "cx": 0.47 },
+      { "t": 0.667, "cx": 0.47 },
+      { "t": 1, "cx": 0.46 }
+    ],
+    "04-open-laptop": [
+      { "t": 0, "cx": 0.46 },
+      { "t": 1, "cx": 0.46 }
+    ],
+    "05-over-shoulder": [
+      { "t": 0, "cx": 0.46 },
+      { "t": 0.26, "cx": 0.46 },
+      { "t": 0.385, "cx": 0.44 },
+      { "t": 0.44, "cx": 0.41 },
+      { "t": 0.5, "cx": 0.39 },
+      { "t": 0.56, "cx": 0.4 },
+      { "t": 0.6, "cx": 0.46 },
+      { "t": 0.64, "cx": 0.54 },
+      { "t": 0.68, "cx": 0.59 },
+      { "t": 0.72, "cx": 0.61 },
+      { "t": 0.78, "cx": 0.6 },
+      { "t": 0.83, "cx": 0.59 },
+      { "t": 1, "cx": 0.59 }
+    ],
+    "06-push-in": [
+      { "t": 0, "cx": 0.59 },
+      { "t": 1, "cx": 0.59 }
+    ]
+  }
+}

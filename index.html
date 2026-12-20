@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <!--site:head-->
+    <meta name="theme-color" content="#08090b">
+    <meta name="color-scheme" content="light">
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+    <script>
+      // Picks the presentation before the first paint:
+      // film-on  = scroll-driven film (JavaScript on, motion allowed)
+      // film-off = stills and text in normal page flow (reduced motion)
+      // Without JavaScript neither class is set and the page is the same stills and text.
+      (function () {
+        var root = document.documentElement;
+        var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        root.classList.add('js', reduce ? 'film-off' : 'film-on');
+      })();
+    </script>
+    <link rel="stylesheet" href="./src/styles/main.css">
+  </head>
+  <body>
+    <!--site:body-->
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

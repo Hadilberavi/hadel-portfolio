@@ -1,0 +1,25 @@
+node_modules/
+dist/
+
+# Input footage: large, private, never deployed
+source/video/
+
+# Output of the browser checks (npm run check)
+checks/
+
+# Working files of the design skill
+.taste-skill/
+
+.DS_Store
+*.log
+
+# Cloudflare CLI: local state and secrets
+.wrangler/
+.cloudflare/
+.dev.vars*
+.env*
+
+# Claude Code: the installed skills (large, third-party; skills-lock.json lists them)
+# and personal settings
+.claude/skills/
+.claude/settings.local.json

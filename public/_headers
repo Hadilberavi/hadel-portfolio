@@ -1,0 +1,12 @@
+# Read by Cloudflare when it serves the site; it is not served itself. Other hosts ignore it.
+#
+# Files whose address changes whenever their content does may be kept by the browser:
+# Vite puts a hash in the names under /assets, and every frame of the film is asked
+# for with the version of the frame set (?v=...). A second visit plays the film from
+# the browser's cache instead of asking for each frame again.
+/assets/*
+  Cache-Control: public, max-age=31556952, immutable
+/film/d/*
+  Cache-Control: public, max-age=31556952, immutable
+/film/m/*
+  Cache-Control: public, max-age=31556952, immutable

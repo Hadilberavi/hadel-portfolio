@@ -1,0 +1,147 @@
+# Hadel Berawi: portfolio
+
+A one-page static site. A short film of Hadel plays forwards and backwards with the scroll and rests only where a scene is complete, then a normal portfolio page follows. The build output is plain files in `dist/`. There is no server, no database, no tracking and no request to another domain.
+
+## Commands
+
+| Command | What it does |
+|---------|--------------|
+| `npm install` | Installs the tools. Needs Node 22 or newer. |
+| `npm run dev` | Local preview with live reload. |
+| `npm run build` | Type check, then build into `dist/`. |
+| `npm run preview` | Serves `dist/` locally. |
+| `npm run frames` | Turns the clips in `source/video/` into film frames. Needs `ffmpeg`. |
+| `npm run check` | Builds nothing. Tests the existing `dist/` in real browsers (see below). |
+| `npm run deploy` | Builds, then publishes `dist/` to Cloudflare at hadelberawi.com (see "Deploy"). |
+
+## Change the text
+
+All text lives in one file: [`src/content.ts`](src/content.ts). Layout code never has to be touched.
+
+Three things are still open. Search the file for `TODO`:
+
+1. `consoleMessage`: your personal message to Hadel. It is printed in the browser console when the page loads. Right now it holds the placeholder `[PERSONAL MESSAGE FROM ME TO HADEL]`.
+2. `identity.linkedin`: her LinkedIn URL. The link stays hidden while this is empty.
+3. `work`: her current role. The row is commented out and stays hidden until you fill it in.
+
+`identity.showEmail` shows or hides the email address everywhere. It is `true` now.
+
+## Replace a clip
+
+1. Put the new clip in `source/video/` under the same name as the old one:
+   `01-walk.mp4`, `02-step-aside.mp4`, `03-to-desk.mp4`, `04-open-laptop.mp4`, `05-over-shoulder.mp4`, `06-push-in.mp4`.
+2. Run `npm run frames`. To redo one scene only: `npm run frames -- 02-step-aside`.
+3. Run `npm run build`, then `npm run check`.
+
+Good to know:
+
+- The script prints the size of both frame sets and warns when a budget is exceeded. Current sizes: desktop 27.2 MB (limit 35), mobile 6.8 MB (limit 12).
+- Phones get their own square frames, so the film fills the width of the screen and the text sits below it. The crop window follows Hadel along a path per scene in [`scripts/mobile-crop.json`](scripts/mobile-crop.json). If she moves differently in a new clip, adjust the `cx` values there and run `npm run frames` again. The last `cx` of a scene should equal the first `cx` of the next one.
+- Clips 03, 05 and 06 are optional. When one is missing, the site cross-dissolves between the stills in `source/stills/`. There is no `06-push-in.mp4` at the moment, so the zoom into the laptop screen is done in code. If you add that clip, the code zoom becomes shorter by itself. That path has not been tested with real footage.
+- The laptop screen is traced on the last frame of the last clip: its four corners go into `public/film/manifest.json`, its exact shape into `public/film/screen-d.webp` and `screen-m.webp`. A new last clip is traced again automatically. `npm run frames` prints the corners it found.
+- The stills in `source/stills/` are also what visitors see with reduced motion, without JavaScript, or when frames fail to load. If you change a still, run `npm run frames -- --manifest`.
+- `source/video/` is in `.gitignore`. The extracted frames in `public/film/` are what the site uses, so **commit `public/film/`**. A build on Cloudflare or GitHub does not need the clips or ffmpeg.
+
+## The stops in the film
+
+Inside the film, one wheel turn, swipe or arrow key moves it to the next stop, and the opposite gesture moves it one stop back. A stop holds for a moment before the next gesture counts. The page never rests between two stops.
+
+The stops, in order: the line of code, her name (end of clip 1), the About text (clip 2), the line at the desk (clip 3), "What I work with" (clip 4), the laptop screen (clip 5), then the top of the page. From there on, scrolling is free. Scrolling up in the page ends at its top, and one more gesture goes back into the film.
+
+On a phone, a text that is longer than the space below the film gets a second stop, so it can be read to its end.
+
+- Where a stop is: the `rest(...)` lines in [`src/film/film.ts`](src/film/film.ts).
+- How fast the film plays between two stops and how long a stop holds: the constants at the top of [`src/film/stops.ts`](src/film/stops.ts). `FILM_SPEED` is the pace: `1` is the speed the clips were shot at, `2` is twice as fast. `HOLD_MS` is the hold.
+- To scrub the film freely, without stops, open the page with `?scroll=free` at the end of the address. The checks use this to look at moments in between.
+
+### The buttons in the film
+
+Two buttons do the same as a gesture: one stop back, one stop on. Each shows the name of the part it leads to, for example "About" or "What I work with", so a visitor sees where it goes. The way on is the solid one with the pink arrow. There is no back button on the line of code ("Skip the film" sits in its place there), and both are gone once the film has become the page.
+
+On a wide screen, back is in the top left corner and next in the top right one. On a phone they are stacked at the top left, beside her head: the only place where the picture is wall on every stop and the text never reaches. Each button keeps its place, so the pointer or the thumb stays on "next" from the first stop to the last.
+
+- The names: parts with a heading use that heading (`about.heading`, `stack.heading`, `learning.heading`), her name comes from `identity`, and the other three are in `filmNav` in [`src/content.ts`](src/content.ts). On a phone, the second stop of a long text shows as "About, continued".
+- Which stop gets which name, and what a click does: [`src/film/nav.ts`](src/film/nav.ts). A new stop in `film.ts` needs a name there.
+- Look and place: `.film__nav` and `.film__go` in [`src/styles/main.css`](src/styles/main.css). The colours turn around when the lights go on: `data-tone` on the stage follows the picture.
+
+The page shows no scrollbar while the film is on, because a bar that jumps from stop to stop distracts. Wheel, touch and keys scroll as before. With reduced motion or without JavaScript there is no film, there are no buttons, and the browser's own scrollbar is back. To bring the bar back in film mode, remove the `html.film-on` scrollbar rules in `main.css`.
+
+## The page on the laptop screen
+
+When the camera rests on the laptop, its screen shows the top of the page itself. The move into the screen then ends on the real page, so the film and the page are one picture at the hand-over.
+
+- What the screen shows is a copy of the page made in the browser. It follows [`src/content.ts`](src/content.ts) by itself; there is nothing to keep in step.
+- The screen is cut out of the film frame and the copy lies under it, so the bezel and the notch stay real. The code is in [`src/film/film.ts`](src/film/film.ts) (`placeScreen`).
+- With reduced motion or without JavaScript there is no film, and the still of that scene keeps its plain white screen.
+
+## Not public yet
+
+One flag in [`site.config.ts`](site.config.ts):
+
+```ts
+export const NOT_PUBLIC_YET = true;
+```
+
+While it is `true`, the page carries `<meta name="robots" content="noindex, nofollow">` and `robots.txt` disallows everything. Set it to `false` and build again to open the site to search engines. Note: a crawler only reads `robots.txt` at the root of a domain. Under a GitHub Pages sub-path (`name.github.io/repo/`) only the meta tag counts.
+
+## Deploy
+
+Asset paths are relative, so the same build works at a domain root and under a sub-path. A deploy publishes the site to anyone who has the address, also while the flag above is `true`: the flag only keeps search engines away.
+
+### Cloudflare, at hadelberawi.com
+
+```bash
+npm run deploy
+```
+
+This builds the site and uploads `dist/` with the Cloudflare CLI (`cf deploy dist`). The CLI must be installed and signed in once: `npm install -g cf`, then `cf auth login`. To see what a deploy would do without uploading anything: `cf deploy dist --dry-run`.
+
+The settings are in [`cloudflare.config.ts`](cloudflare.config.ts):
+
+| Setting | Value |
+|---------|-------|
+| `name` | `hadel-portfolio`, the name of the project in the Cloudflare dashboard (Workers & Pages) |
+| `domains` | `hadelberawi.com`. The domain is a zone in the same Cloudflare account; the first deploy creates its DNS record and certificate. |
+| `workersDev`, `previewUrls` | `false`: the site has this one address only |
+
+The site is uploaded as plain files (static assets). There is no server code.
+
+- To add `www.hadelberawi.com`, add it to `domains`.
+- To take the site offline: Cloudflare dashboard > Workers & Pages > `hadel-portfolio` > Settings > Domains & Routes, remove the domain; or delete the project there.
+- [`public/_headers`](public/_headers) tells Cloudflare which files a browser may keep (the hashed files under `assets/` and the frames of the film). GitHub Pages ignores that file.
+- A push to GitHub does not deploy.
+
+### GitHub Pages
+
+1. In the repository: Settings > Pages > Source: **GitHub Actions**.
+2. Actions tab > "Deploy to GitHub Pages" > "Run workflow".
+
+The workflow is [`.github/workflows/pages.yml`](.github/workflows/pages.yml). It only runs when you start it by hand, so a push never publishes the site by accident. The file explains how to switch to "publish on every push". A GitHub Pages site is public to anyone who has the address, also while the flag above is `true`.
+
+`public/.nojekyll` is copied into `dist/`, so GitHub serves every file as it is.
+
+## Checks
+
+`npm run check` serves `dist/` from a sub-path and drives it with Playwright in Chromium and WebKit at 1440 x 900 and 390 x 844, plus 393 x 659, which is what Safari on an iPhone shows while its bars are visible. It moves through the film stop by stop with wheel, touch and keys, down and back, and confirms that the page rests on stops only. It clicks and taps through the film with the two buttons, checks that each shows the name of the part it leads to, and that they stay off Hadel's head and off the text. It also compares the canvas with the expected frame at every scene, checks that no text touches Hadel's face, tests the fallbacks (missing clips, failed frames, reduced motion, no JavaScript), accessibility (axe, keyboard, headings, alt text), and confirms that nothing is requested from another domain and no cookie is set. Screenshots and a report land in `checks/`.
+
+First run on a new machine: `npx playwright install chromium webkit`. To run one part: `npm run check -- --only desktop` (or `mobile`, `cross`, `buttons`, `fallbacks`, `a11y`).
+
+## Where things are
+
+| Path | Content |
+|------|---------|
+| `src/content.ts` | All text and links. |
+| `src/render.ts` | Writes the HTML at build time, so every word is in the page without JavaScript. |
+| `src/film/` | Frame loading, the scroll timeline, the stops, the buttons, canvas drawing. |
+| `src/styles/main.css` | All styles and the palette sampled from the footage. |
+| `scripts/` | Frame extraction, film settings, mobile crop path, browser checks. |
+| `cloudflare.config.ts`, `public/_headers` | Cloudflare: where the site is deployed, and what browsers may cache. |
+| `source/` | Input only: clips and stills. Never deployed. |
+| `public/film/` | Extracted frames, stills and the manifest that drives the film. |
+| `skills-lock.json`, `.claude/` | The design and writing skills used while building, by source and version. The skills themselves are not in the repository. Not part of the site. |
+
+## Credits
+
+- The intro film was created with AI from photos of Hadel. The footer says so.
+- Fonts, self-hosted: Bricolage Grotesque, Public Sans and JetBrains Mono, all under the SIL Open Font License.
+- GSAP with ScrollTrigger (GSAP standard licence, free of charge) and Lenis (MIT).

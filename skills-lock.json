@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "design-taste-frontend": {
+      "commit": "bada7b70eb0c0f0d59ebfeac5c3022d54646b0eb",
+      "computedHash": "885144af31d84c86a175239f5afed5a1873440fb5238efd2c8ea100b48f9d445",
+      "skillPath": "skills/taste-skill/SKILL.md",
+      "source": "Leonxlnx/taste-skill",
+      "sourceType": "github"
+    },
+    "unslop": {
+      "commit": "0f4a07f5ca8bb400b4d4450b00d67c6e4a30b85a",
+      "computedHash": "f1d4ca019fae9b2ff9ebe53a7a5c576525bf1810ae829d3d8b22146359b76aef",
+      "skillPath": "SKILL.md",
+      "source": "theclaymethod/unslop",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

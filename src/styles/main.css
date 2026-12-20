@@ -1,0 +1,1248 @@
+@import 'tailwindcss' source(none);
+@source '../render.ts';
+@source '../../index.html';
+@import './fonts.css';
+@import 'lenis/dist/lenis.css';
+
+/*
+ * Palette. Every colour is sampled from the footage:
+ *   night      edge of the first, dark frame
+ *   studio     the lit backdrop behind Hadel
+ *   paper      the white laptop screen that becomes the page
+ *   hijab      her hijab (mid tone) / ink-soft (its shadow side)
+ *   pink       her shirt (mid tone), the single accent
+ *   pink-ink   the shirt in shadow, dark enough for small text (AA on paper)
+ */
+@theme {
+  --color-night: #08090b;
+  --color-studio: #d5d5d3;
+  --color-paper: #e7e8ec;
+  --color-paper-hi: #f3f3f6;
+  --color-ink: #131316;
+  --color-ink-soft: #55545a;
+  --color-hijab: #8a8a86;
+  --color-pink: #dd4c7b;
+  --color-pink-lit: #f0719c;
+  --color-pink-ink: #b1214c;
+
+  --font-display: 'Bricolage Grotesque', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+  --font-sans: 'Public Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+:root {
+  --gutter: clamp(1.25rem, 5vw, 4rem);
+  --line: color-mix(in srgb, var(--color-ink) 16%, transparent);
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@layer base {
+  html {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  /*
+   * No scrollbar while the film is on: the film moves from stop to stop, and a bar that
+   * jumps along with it only distracts. The page still scrolls by wheel, touch and keys.
+   * (Without the film, with reduced motion or no JavaScript, the bar stays.)
+   */
+  html.film-on {
+    scrollbar-width: none;
+  }
+  html.film-on::-webkit-scrollbar {
+    display: none;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100svh;
+    background: var(--color-paper);
+    font-size: 1.0625rem;
+    line-height: 1.6;
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    /* A word that is wider than its line breaks instead of pushing the page sideways. */
+    overflow-wrap: break-word;
+  }
+
+  /* The film starts in the dark. The script takes over the colour from here. */
+  html.film-on body {
+    background: var(--color-night);
+  }
+
+  ::selection {
+    background: var(--color-pink-ink);
+    color: #fff;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-pink-ink);
+    outline-offset: 3px;
+    border-radius: 2px;
+  }
+
+  a {
+    color: inherit;
+    text-decoration-line: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.22em;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+    transition: color 0.2s, text-decoration-color 0.2s;
+  }
+  a:hover {
+    color: var(--color-pink-ink);
+    text-decoration-color: currentColor;
+  }
+}
+
+@layer components {
+  .wrap {
+    width: min(100% - 2 * var(--gutter), 76rem);
+    margin-inline: auto;
+  }
+
+  .skip-link {
+    position: fixed;
+    z-index: 50;
+    top: 0.75rem;
+    left: 0.75rem;
+    padding: 0.6rem 0.9rem;
+    background: var(--color-paper-hi);
+    color: var(--color-ink);
+    font-size: 0.9rem;
+    border-radius: 0.375rem;
+    transform: translateY(-200%);
+  }
+  .skip-link:focus-visible {
+    transform: none;
+  }
+  /* A heading that only receives focus as the target of a skip link needs no ring. */
+  [tabindex='-1']:focus {
+    outline: none;
+  }
+
+  /* ------------------------------------------------------------------
+   * FILM, base layout
+   * Without the film-on class (no JavaScript, or reduced motion) the
+   * scenes are a plain column: a still, then its text.
+   * ------------------------------------------------------------------ */
+
+  .film {
+    position: relative;
+  }
+  html:not(.film-on) .film {
+    background: linear-gradient(to bottom, var(--color-studio) calc(100% - 9rem), var(--color-paper));
+  }
+
+  .film__frame {
+    display: none;
+  }
+
+  .scene {
+    position: relative;
+  }
+
+  .scene__still {
+    display: block;
+    width: min(100%, 34rem);
+    margin-inline: auto;
+  }
+  .scene__still img {
+    width: 100%;
+    height: auto;
+  }
+
+  .scene__text {
+    padding: 1.75rem var(--gutter) 4rem;
+    width: min(100%, 34rem);
+    margin-inline: auto;
+  }
+
+  /* Reduced motion: scenes fade in as they arrive. */
+  .film-off .scene:not(.scene--intro) {
+    opacity: 0;
+    transition: opacity 0.9s ease;
+  }
+  .film-off .scene.is-in {
+    opacity: 1;
+  }
+
+  /* --- Scene 0: intro --- */
+
+  .scene--intro {
+    min-height: 100svh;
+    display: grid;
+    place-content: center;
+    padding: 2rem var(--gutter);
+    background: var(--color-night);
+    color: var(--color-paper);
+  }
+
+  .intro__code {
+    font-family: var(--font-mono);
+    /* Sized from the viewport so the whole line always fits on one row, also at 320px. */
+    font-size: min(4.3vw, 1.75rem);
+    font-weight: 400;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    min-width: 33ch;
+  }
+  .tok--keyword {
+    color: var(--color-hijab);
+  }
+  .tok--string {
+    color: var(--color-pink-lit);
+  }
+
+  .intro__caret {
+    display: none;
+    width: 0.56em;
+    height: 1.15em;
+    margin-left: 0.12em;
+    vertical-align: -0.2em;
+    background: var(--color-pink-lit);
+  }
+  .film-on .intro__caret {
+    display: inline-block;
+    animation: caret 1.1s steps(1, end) infinite;
+  }
+  @keyframes caret {
+    50% {
+      opacity: 0;
+    }
+  }
+
+  .intro__status,
+  .intro__skip {
+    display: none;
+  }
+
+  .film-on .intro__status {
+    display: block;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: max(2rem, env(safe-area-inset-bottom));
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    color: var(--color-hijab);
+  }
+  .intro__loading,
+  .intro__hint {
+    display: block;
+    transition: opacity 0.5s ease;
+  }
+  .intro__hint {
+    position: absolute;
+    inset: auto 0 0;
+    opacity: 0;
+    color: var(--color-paper);
+  }
+  .intro__hint::after {
+    content: '';
+    display: block;
+    width: 1px;
+    height: 2.25rem;
+    margin: 0.7rem auto 0;
+    background: currentColor;
+    transform-origin: top;
+    animation: hint 2.4s var(--ease-out) infinite;
+  }
+  @keyframes hint {
+    0% {
+      transform: scaleY(0);
+      opacity: 1;
+    }
+    55% {
+      transform: scaleY(1);
+      opacity: 1;
+    }
+    100% {
+      transform: scaleY(1);
+      opacity: 0;
+    }
+  }
+  .is-ready .intro__loading {
+    opacity: 0;
+  }
+  .is-ready .intro__hint {
+    opacity: 1;
+  }
+
+  /* (Where it sits: with the buttons of the film, further down.) */
+  .film-on .intro__skip {
+    position: absolute;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    color: var(--color-hijab);
+    pointer-events: auto;
+  }
+  .film-on .intro__skip:hover {
+    color: var(--color-paper);
+  }
+  .scene--intro :focus-visible {
+    outline-color: var(--color-pink-lit);
+  }
+
+  /* --- Scene 1: name --- */
+
+  .name__title {
+    font-family: var(--font-display);
+    font-weight: 600;
+    /* Also limited by the height, so both lines fit below the film on a phone held sideways. */
+    font-size: clamp(min(3.5rem, 19vw, 12.5svh), min(21vw, 12.5svh), 7.5rem);
+    line-height: 0.88;
+    letter-spacing: -0.045em;
+    font-variation-settings: 'opsz' 96;
+  }
+  .name__word {
+    display: block;
+    overflow: clip;
+    padding-block: 0.04em 0.1em;
+    margin-block: -0.04em -0.1em;
+    white-space: nowrap;
+  }
+  .ch {
+    display: inline-block;
+  }
+  .name__roles {
+    margin-top: 1.1rem;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    letter-spacing: 0;
+  }
+
+  /* --- Scene 2: about --- */
+
+  .about__lead {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: 1.4rem;
+    line-height: 1.16;
+    letter-spacing: -0.02em;
+    text-wrap: pretty;
+  }
+  .about__body {
+    margin-top: 1em;
+    font-size: 1rem;
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+
+  /* --- Scene 3: one line at the desk --- */
+
+  .desk__line {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: 1.5rem;
+    line-height: 1.12;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  /* --- Scene 4: what I work with --- */
+
+  .stack__title {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 2rem;
+    line-height: 0.98;
+    letter-spacing: -0.035em;
+    margin-bottom: 1.1rem;
+  }
+  .stack__group + .stack__group,
+  .stack__col + .stack__col {
+    margin-top: 0.9rem;
+  }
+  .stack__label {
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .stack__list {
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+  .stack__list li {
+    display: inline;
+  }
+  .stack__list li:not(:last-child)::after {
+    content: ', ';
+  }
+
+  /* ------------------------------------------------------------------
+   * FILM, scroll-driven mode (class film-on, set in index.html)
+   * The stage sticks to the viewport. --fx/--fy/--fw/--fh are the box
+   * the film frame is drawn in; src/film/layout.ts sets them.
+   * ------------------------------------------------------------------ */
+
+  .film-on .film {
+    height: calc((var(--film-len, 1200) + 100) * 1vh);
+    height: calc((var(--film-len, 1200) + 100) * 1lvh);
+  }
+
+  .film-on .film__stage {
+    position: sticky;
+    top: 0;
+    /* Above the page: the page lies under the stage for the last screen of the film. */
+    z-index: 2;
+    height: 100vh;
+    height: 100svh;
+    /* No overflow-x: clip here: Safari then cuts the stage off at its bottom as well. The body clips sideways. */
+  }
+  /*
+   * The stage is as tall as the smallest viewport. When a phone's browser bars are
+   * hidden the viewport is taller, and the page underneath must not show in that strip.
+   * (Safari also shows that strip through its toolbar.)
+   */
+  .film-on .film__stage::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100vh;
+    height: 100lvh;
+    background: inherit;
+  }
+  /* The film has ended on the page: the stage steps aside for the page underneath. */
+  .film-done .film__stage {
+    visibility: hidden;
+  }
+
+  /*
+   * The page on the laptop screen: a copy of its top, under the film frame.
+   * src/film/film.ts cuts the screen out of the picture and fits the copy to it.
+   */
+  .film__screen {
+    display: none;
+  }
+  .film-on .film__screen {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100vh;
+    height: 100lvh;
+    overflow: hidden;
+    visibility: hidden;
+    background: var(--color-paper);
+    pointer-events: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  /*
+   * The two buttons in the film: one stop back, one stop on. Each shows the name of the
+   * part it leads to. They only exist while the film runs with stops; src/film/nav.ts
+   * shows them.
+   *
+   * Phones: stacked at the top left, the one place where the picture is wall on every
+   * stop and the text never reaches. Wide screens: back in the top left corner, next in
+   * the top right one. Either way each button keeps its place, so the pointer or the
+   * thumb stays on "next" from the first stop to the last.
+   */
+  .film__nav {
+    display: none;
+  }
+  /* No stop in that direction: the button is not there, but its place is kept. */
+  .film__go[data-off] {
+    visibility: hidden;
+  }
+  .film-on .film__nav:not([hidden]) {
+    display: grid;
+    justify-items: start;
+    gap: 0.5rem;
+    position: absolute;
+    z-index: 5;
+    top: max(0.75rem, env(safe-area-inset-top));
+    left: max(0.75rem, env(safe-area-inset-left));
+    pointer-events: none;
+    /* Dark studio. `data-tone` on the stage follows the picture, see render() in film.ts. */
+    --next-bg: var(--color-paper-hi);
+    --next-ink: var(--color-ink);
+    --back-bg: #1d1e23;
+    --back-ink: var(--color-paper);
+    --back-dot: rgb(255 255 255 / 0.12);
+    --go-shadow: 0 0 0 1px rgb(255 255 255 / 0.08);
+    --go-ring: var(--color-pink-lit);
+  }
+  /* Lights on. */
+  .film__stage[data-tone='light'] .film__nav {
+    --next-bg: var(--color-ink);
+    --next-ink: var(--color-paper-hi);
+    --back-bg: var(--color-paper-hi);
+    --back-ink: var(--color-ink);
+    --back-dot: color-mix(in srgb, var(--color-ink) 9%, transparent);
+    --go-shadow: 0 0 0 1px rgb(19 19 22 / 0.05), 0 1px 2px rgb(19 19 22 / 0.08), 0 10px 22px -10px rgb(19 19 22 / 0.38);
+    --go-ring: var(--color-pink-ink);
+  }
+  .film__go {
+    --go-bg: var(--back-bg);
+    --go-ink: var(--back-ink);
+    --go-dot: var(--back-dot);
+    --go-dot-ink: currentColor;
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4375rem;
+    min-height: 2.5rem;
+    /* Never wider than this: on a phone her head begins just right of it. A longer name takes two lines. */
+    max-width: min(45.5vw - 1rem, 16rem);
+    padding: 0.3125rem 0.75rem 0.3125rem 0.3125rem;
+    border: 0;
+    border-radius: 1.25rem;
+    background: var(--go-bg);
+    color: var(--go-ink);
+    box-shadow: var(--go-shadow);
+    font: 500 0.8125rem/1.15 var(--font-sans);
+    letter-spacing: -0.005em;
+    text-align: left;
+    text-wrap: balance;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      background-color 0.4s ease,
+      color 0.4s ease,
+      box-shadow 0.3s ease,
+      opacity 0.3s ease,
+      transform 0.2s cubic-bezier(0.2, 0.7, 0.2, 1);
+    animation: go-in 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+  /* The way on is the one that stands out: solid, with the arrow on the pink of her shirt. */
+  .film__go--next {
+    --go-bg: var(--next-bg);
+    --go-ink: var(--next-ink);
+    --go-dot: var(--color-pink-lit);
+    --go-dot-ink: var(--color-ink);
+  }
+  .film__go-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 50%;
+    background: var(--go-dot);
+    color: var(--go-dot-ink);
+    transition: background-color 0.4s ease;
+  }
+  .film__go-icon svg {
+    transition: transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .film__go-text {
+    min-width: 0;
+  }
+  @media (hover: hover) {
+    .film__go:not([aria-disabled='true']):hover {
+      transform: translateY(-1px);
+    }
+    .film__go--next:not([aria-disabled='true']):hover svg {
+      transform: translateY(2px);
+    }
+    .film__go--back:not([aria-disabled='true']):hover svg {
+      transform: translateY(-2px);
+    }
+  }
+  .film__go:not([aria-disabled='true']):active {
+    transform: scale(0.97);
+  }
+  .film__go:focus-visible {
+    outline-color: var(--go-ring);
+    border-radius: 1.25rem;
+  }
+  /* The film is on its way in that direction already. */
+  .film__go[aria-disabled='true'] {
+    opacity: 0.5;
+    cursor: default;
+  }
+  @keyframes go-in {
+    from {
+      opacity: 0;
+      transform: translateY(-0.375rem);
+    }
+  }
+  /* The link to skip the film sits where the back button will be: there is no way back from the first stop. */
+  .film-on .intro__skip {
+    top: max(0.75rem, env(safe-area-inset-top));
+    left: calc(max(0.75rem, env(safe-area-inset-left)) + 0.375rem);
+    right: auto;
+    display: flex;
+    align-items: center;
+    height: 2.5rem;
+  }
+  @media (min-width: 1000px) and (min-aspect-ratio: 5/4) {
+    .film-on .film__nav:not([hidden]) {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      top: 1rem;
+      left: var(--gutter);
+      right: var(--gutter);
+    }
+    .film__go {
+      max-width: none;
+      gap: 0.625rem;
+      padding: 0.375rem 1rem 0.375rem 0.375rem;
+      font-size: 0.875rem;
+      white-space: nowrap;
+    }
+    .film__go-icon {
+      width: 1.75rem;
+      height: 1.75rem;
+    }
+    /* Mirrored: the arrow of each button is at the outer edge of the screen. */
+    .film__go--next {
+      flex-direction: row-reverse;
+      padding: 0.375rem 0.375rem 0.375rem 1rem;
+    }
+    .film-on .intro__skip {
+      top: 1rem;
+      left: var(--gutter);
+    }
+  }
+
+  /* Shown while the stage is: `inherit`, so that it is gone with the stage at the end of the film. */
+  .film-on .film__screen[data-on] {
+    visibility: inherit;
+  }
+  .film__mirror {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    overflow: hidden;
+    transform-origin: 0 0;
+  }
+
+  .film-on .film__frame {
+    display: block;
+    position: absolute;
+    left: var(--fx, 0px);
+    top: var(--fy, 0px);
+    width: var(--fw, 100%);
+    height: var(--fh, 100%);
+    transform-origin: 0 0;
+    opacity: 0;
+    will-change: transform, opacity;
+  }
+  .film__canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .film-on .scene {
+    position: absolute;
+    inset: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .film-on .scene__still {
+    display: none;
+  }
+  .film-on .scene--intro {
+    visibility: visible;
+    min-height: 0;
+    background: none;
+  }
+
+  /* Tall screens: the film sits at the top, the text below it. */
+  .film-on .scene__text {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(var(--fh, 60svh) - 1.75rem);
+    bottom: 0;
+    width: auto;
+    padding: 2.5rem var(--gutter) 1.25rem;
+    overflow: clip;
+    pointer-events: auto;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 2.25rem, #000 calc(100% - 1.25rem), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 2.25rem, #000 calc(100% - 1.25rem), transparent 100%);
+  }
+
+  /* Phones with the browser bars showing: set a little tighter, the list fits below the film in one piece. */
+  @media (max-height: 720px) and (max-width: 999px) {
+    .film-on .stack__title {
+      font-size: 1.75rem;
+      margin-bottom: 0.8rem;
+    }
+    .film-on .stack__group + .stack__group,
+    .film-on .stack__col + .stack__col {
+      margin-top: 0.6rem;
+    }
+    .film-on .stack__list {
+      line-height: 1.38;
+    }
+  }
+
+  /* ------------------------------------------------------------------
+   * FILM, wide screens: text sits in the empty parts of the 16:9 frame.
+   * Zones are percentages of the frame, measured on the real footage,
+   * so the text can never be on top of Hadel.
+   * ------------------------------------------------------------------ */
+
+  @media (min-width: 1000px) and (min-aspect-ratio: 5/4) {
+    html:not(.film-on) .film {
+      background: linear-gradient(to bottom, var(--color-studio) calc(100% - 30vw), var(--color-paper) calc(100% - 4vw));
+    }
+
+    .scene:not(.scene--intro) {
+      aspect-ratio: 16 / 9;
+      container-type: inline-size;
+      overflow: clip;
+      /* Distance from the frame's left or right edge to the text: the part of the
+         frame that is off screen (--cut, set by the script) plus a page margin. */
+      --pad: calc(var(--cut, 0px) + clamp(2.25rem, 4.6vw, 6rem));
+    }
+    .scene--screen {
+      -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
+      mask-image: linear-gradient(to bottom, #000 70%, transparent);
+    }
+    .scene__still {
+      position: absolute;
+      inset: 0;
+      width: auto;
+    }
+    .scene__still img {
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .film-on .scene:not(.scene--intro) {
+      inset: auto;
+      left: var(--fx, 0px);
+      top: var(--fy, 0px);
+      width: var(--fw, 100%);
+      height: var(--fh, 100%);
+      aspect-ratio: auto;
+      overflow: visible;
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
+
+    .scene__text,
+    .film-on .scene__text {
+      position: absolute;
+      inset: 0;
+      width: auto;
+      margin: 0;
+      padding: 0;
+      overflow: visible;
+      -webkit-mask-image: none;
+      mask-image: none;
+      pointer-events: none;
+    }
+    .scene__text > * {
+      pointer-events: auto;
+    }
+
+    /* Name: with her arms crossed she covers x 38% to 61.5% (35% while she settles), so the name splits around her. */
+    .name__title {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 43%;
+      display: grid;
+      grid-template-columns: 34.2% 29% 1fr;
+      font-size: 8.6cqw;
+      line-height: 0.9;
+    }
+    .name__word--first {
+      grid-column: 1;
+      justify-self: end;
+    }
+    .name__word--last {
+      grid-column: 3;
+      justify-self: start;
+    }
+    .name__roles {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: calc(43% + 9.1cqw);
+      margin: 0;
+      display: grid;
+      grid-template-columns: 34.2% 29% 1fr;
+      font-size: clamp(0.75rem, 1.2cqw, 1.2rem);
+    }
+    .name__role--first {
+      grid-column: 1;
+      justify-self: end;
+      padding-right: 0.5cqw;
+    }
+    .name__dot {
+      position: absolute;
+      opacity: 0;
+    }
+    .name__role--last {
+      grid-column: 3;
+      justify-self: start;
+      padding-left: 0.5cqw;
+    }
+
+    /* About: she ends on the right third, her open palm reaches x 52%. */
+    .about {
+      display: flex;
+      align-items: center;
+    }
+    .about__flow {
+      margin-left: var(--pad);
+      width: 37.5%;
+    }
+    .about__lead {
+      font-size: clamp(1.2rem, 2.2cqw, 2.6rem);
+      line-height: 1.12;
+    }
+    .about__body {
+      font-size: clamp(0.9375rem, 1.22cqw, 1.25rem);
+      max-width: 36em;
+    }
+
+    /* Desk line: top left, shown only once she is seated in the centre. */
+    .desk__line {
+      position: absolute;
+      left: var(--pad);
+      top: 15%;
+      width: 25%;
+      font-size: clamp(1.15rem, 2.1cqw, 2.4rem);
+    }
+
+    /* Stack: laptop lid tops out at y 57% on the left, her elbow reaches x 71%. */
+    .stack__flow {
+      position: absolute;
+      inset: 0;
+    }
+    .stack__col {
+      position: absolute;
+      top: 13.5%;
+      margin: 0;
+    }
+    .stack__col--a {
+      left: var(--pad);
+      width: 29%;
+    }
+    .stack__col--b {
+      left: 74%;
+      right: var(--pad);
+      margin-top: 0;
+    }
+    .stack__title {
+      font-size: clamp(1.7rem, 3.3cqw, 3.8rem);
+      margin-bottom: 0.55em;
+    }
+    .stack__label {
+      font-size: clamp(0.75rem, 1cqw, 1rem);
+      margin-bottom: 0.35em;
+    }
+    .stack__group + .stack__group {
+      margin-top: 1.5cqw;
+    }
+    .stack__list {
+      font-size: clamp(0.9375rem, 1.36cqw, 1.45rem);
+      line-height: 1.5;
+    }
+    .stack__list li {
+      display: block;
+    }
+    .stack__list li:not(:last-child)::after {
+      content: none;
+    }
+    .stack__col--a .stack__list {
+      columns: 2;
+      column-gap: 1.5cqw;
+    }
+  }
+
+  /* ------------------------------------------------------------------
+   * PAGE after the film
+   * ------------------------------------------------------------------ */
+
+  .page {
+    position: relative;
+    z-index: 1;
+    background: var(--color-paper);
+  }
+
+  .section {
+    padding-block: clamp(4.5rem, 11vw, 9.5rem);
+  }
+  .section:first-child {
+    padding-top: clamp(4rem, 9vw, 8rem);
+  }
+
+  /*
+   * The film ends by moving into the laptop screen, which shows this page. So the page
+   * starts one screen early, under the stage, and is in place when the stage steps aside.
+   */
+  .film-on main > .page {
+    margin-top: -100vh;
+    margin-top: -100lvh;
+  }
+
+  .section__title {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: clamp(2.75rem, 7.4vw, 6.25rem);
+    line-height: 0.9;
+    letter-spacing: -0.045em;
+    font-variation-settings: 'opsz' 96;
+    text-wrap: balance;
+    margin-bottom: clamp(2.25rem, 5vw, 4.5rem);
+  }
+
+  /* --- Journeys: a vertical rail, oldest first --- */
+
+  .rail {
+    position: relative;
+    --rail-x: 0.25rem;
+  }
+  .rail::before {
+    content: '';
+    position: absolute;
+    left: var(--rail-x);
+    top: 0.75rem;
+    bottom: 0.75rem;
+    width: 1px;
+    background: var(--line);
+  }
+  .rail__item {
+    position: relative;
+    padding: 0 0 2.1rem 1.9rem;
+  }
+  .rail__item:last-child {
+    padding-bottom: 0;
+  }
+  .rail__item::before {
+    content: '';
+    position: absolute;
+    left: calc(var(--rail-x) - 3px);
+    top: 0.5rem;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--color-hijab);
+    box-shadow: 0 0 0 5px var(--color-paper);
+  }
+  .rail__item:last-child::before {
+    background: var(--color-pink);
+  }
+  .rail__when {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: var(--color-ink-soft);
+    margin-bottom: 0.3rem;
+  }
+  .rail__what {
+    font-size: 1.2rem;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+  }
+  .rail__where {
+    color: var(--color-ink-soft);
+    margin-top: 0.15rem;
+  }
+  .rail__details {
+    margin-top: 0.9rem;
+    display: grid;
+    gap: 0.5rem;
+    font-size: 0.95rem;
+  }
+  .rail__details dt {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--color-ink-soft);
+  }
+
+  .rail--large .rail__item {
+    padding-bottom: 2.75rem;
+  }
+  .rail--large .rail__what {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: clamp(1.6rem, 3vw, 2.5rem);
+    line-height: 1.02;
+    letter-spacing: -0.03em;
+  }
+  .rail--large .rail__where {
+    margin-top: 0.5rem;
+  }
+  .rail--large .rail__item::before {
+    top: 0.5rem;
+  }
+
+  @media (min-width: 900px) {
+    .journey__grid {
+      display: grid;
+      grid-template-columns: 5fr 7fr;
+      column-gap: clamp(2rem, 5vw, 5rem);
+      align-items: start;
+    }
+    .journey__title {
+      position: sticky;
+      top: 5rem;
+      margin-bottom: 0;
+    }
+    .rail {
+      --rail-x: 11.5rem;
+      margin-top: 0.9rem;
+    }
+    .rail__item {
+      display: grid;
+      grid-template-columns: 10rem 1fr;
+      column-gap: 3.5rem;
+      padding-left: 0;
+    }
+    .rail__when {
+      text-align: right;
+      padding-top: 0.28rem;
+      margin: 0;
+    }
+    .rail--large .rail__when {
+      padding-top: 0.75rem;
+    }
+    .rail--large .rail__item::before {
+      top: 1rem;
+    }
+  }
+
+  /* --- Projects: one lead card, then four --- */
+
+  .projects {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+  .project {
+    min-width: 0;
+    overflow-wrap: break-word;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    padding: clamp(1.5rem, 3.2vw, 2.75rem);
+    background: var(--color-paper-hi);
+    border-radius: 0.5rem;
+    scroll-margin-top: 2rem;
+  }
+  .project__title {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: clamp(1.75rem, 3.1vw, 2.6rem);
+    line-height: 1;
+    letter-spacing: -0.035em;
+  }
+  .project__sub {
+    margin-top: 0.45rem;
+    font-weight: 500;
+  }
+  .project__when {
+    margin-top: 0.6rem;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: var(--color-ink-soft);
+  }
+  .project__main {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    flex: 1;
+  }
+  .project__summary {
+    max-width: 38em;
+    text-wrap: pretty;
+  }
+  .project__tech {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem 1.1rem;
+    margin-top: auto;
+    padding-top: 1.1rem;
+    border-top: 1px solid var(--line);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: var(--color-ink-soft);
+  }
+  .project__links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1.5rem;
+    font-weight: 600;
+  }
+  .project__links a {
+    color: var(--color-pink-ink);
+  }
+  .project--lead .project__title {
+    /* The lower bound follows a narrow screen, so the one long word still fits with larger default type. */
+    font-size: clamp(min(2.5rem, 12.5vw), 6vw, 5rem);
+    line-height: 0.92;
+    letter-spacing: -0.045em;
+    font-variation-settings: 'opsz' 96;
+  }
+  .project--lead .project__summary {
+    font-size: clamp(1.0625rem, 1.5vw, 1.3rem);
+    line-height: 1.5;
+  }
+
+  @media (min-width: 800px) {
+    .projects {
+      grid-template-columns: 1fr 1fr;
+    }
+    .project--lead {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: 5fr 7fr;
+      column-gap: clamp(2rem, 5vw, 5rem);
+      padding-block: clamp(2.5rem, 5vw, 4.5rem);
+    }
+  }
+
+  /* --- Skills and languages --- */
+
+  .skills {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2.5rem 1.5rem;
+  }
+  .skills__label,
+  .notes dt,
+  .contact__label {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--color-ink-soft);
+    margin-bottom: 0.6rem;
+  }
+  .skills__list {
+    font-size: 1.15rem;
+    line-height: 1.7;
+  }
+  .skills__level {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: var(--color-ink-soft);
+    margin-left: 0.4rem;
+  }
+  .notes {
+    display: grid;
+    gap: 1.75rem;
+    margin-top: clamp(3rem, 6vw, 5rem);
+    padding-top: clamp(2rem, 4vw, 3rem);
+    border-top: 1px solid var(--line);
+  }
+  .notes dd {
+    font-size: 1.15rem;
+    line-height: 1.4;
+    max-width: 22em;
+  }
+  @media (min-width: 800px) {
+    .skills {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .notes {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  /* --- Contact --- */
+
+  .contact__grid {
+    display: grid;
+    gap: 2.5rem;
+  }
+  .contact__links {
+    display: grid;
+    gap: 1.6rem;
+  }
+  .contact__label {
+    display: block;
+    margin-bottom: 0.2rem;
+  }
+  .contact__links a {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: clamp(1.3rem, 3.6vw, 2.6rem);
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    overflow-wrap: anywhere;
+  }
+  .contact__portrait {
+    width: 9rem;
+    aspect-ratio: 3 / 4;
+    object-fit: cover;
+    border-radius: 0.5rem;
+    background: var(--color-studio);
+  }
+  @media (min-width: 800px) {
+    .contact__grid {
+      grid-template-columns: 1fr auto;
+      align-items: end;
+      column-gap: 4rem;
+    }
+    .contact__portrait {
+      width: 15rem;
+    }
+  }
+
+  /* --- Footer --- */
+
+  .footer {
+    position: relative;
+    z-index: 1;
+    background: var(--color-paper);
+    padding-block: 2rem 2.5rem;
+    font-size: 0.8125rem;
+    color: var(--color-ink-soft);
+  }
+  .footer__row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 2rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--line);
+  }
+  .footer__name {
+    color: var(--color-ink);
+    font-weight: 600;
+  }
+  .footer__top {
+    margin-left: auto;
+  }
+
+  /* --- Reveals: short, once, as content enters --- */
+
+  .reveal-on [data-reveal] {
+    opacity: 0;
+    transform: translateY(14px);
+    transition:
+      opacity 0.7s var(--ease-out),
+      transform 0.7s var(--ease-out);
+  }
+  .reveal-on [data-reveal].is-in {
+    opacity: 1;
+    transform: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .reveal-on [data-reveal] {
+      transform: none;
+      transition: opacity 0.5s ease;
+    }
+  }
+}
+
+/* Scrolling is held back until the first scene of the film is decoded. */
+html {
+  scrollbar-gutter: stable;
+}
+html.is-locked,
+html.is-locked body {
+  overflow: hidden;
+}
