@@ -138,7 +138,7 @@ async function waitReady(page) {
  * wider than a narrow window, and far wider while it zooms into the laptop: none of
  * that may be reachable, by a script or by focus either.
  */
-function sideways() {
+function sidewaysRoom() {
   const root = document.documentElement;
   const y = scrollY;
   window.scrollTo(400, y);
@@ -395,7 +395,7 @@ async function checkFilm(browser, site, manifest, crop, { label, dir, options, d
     const png = await page.screenshot({ path: file, animations: 'disabled' });
     shots.set(mark.name, png);
     const state = await page.evaluate(readState);
-    const aside = await page.evaluate(sideways);
+    const aside = await page.evaluate(sidewaysRoom);
     if (aside > 0) movable.push(`${mark.name}: ${aside}px`);
 
     // The end of the film: the copy of the page on the stage must be the same picture as the page that takes over.
